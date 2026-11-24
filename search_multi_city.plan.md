@@ -156,3 +156,58 @@ Added to `tests/test_search_multi_city.py`: a result from a deadline-stopped sea
 - Refill spends more requests per call (up to the cap of 10), so a search can cost up to about $0.04.
 - The per-request timeout and deadline come from 15 samples taken on one evening.
 - If most branches are dead for a route, refill will not fix that; the branch ranking itself may need diversity (for example a penalty or a cap per carrier). Not planned until there is evidence.
+
+---
+
+# Amendment 2 (2026-11-24): where the tool stands and what is left
+
+Status: for Gabriel to pick up later. **To resume:** read this section, choose an item below and say "continue at item N". Each item is its own tests-first PR unless noted.
+
+## Where it stands
+The complete-trip search (2–6 legs) is implemented and merged, and a model has used it through Claude Code.
+
+| PR | What |
+|---|---|
+| #24, #25, #26 | Plan, failing tests with four recordings, the tool, its adapter and the same-city rule |
+| #27, #28, #29 | Amendment 1: plan, failing tests, then refill of dead branches, a 45 s request timeout and a 2-minute call deadline |
+| #30 | Claude Code session transcript and findings (`CHECKS.md`) |
+
+Tests: 323 passed, plus the 84 expected errors from Patrick's baselines. Billed SearchApi requests so far: about 37 at most, plus the Claude Code session (not counted). The tool is **not** the full `spec.md` §3.4: customization and children and infants are missing, and the results are less varied than they should be (item 1).
+
+## Remaining work, in the order I would do it
+
+### 1. Make the five results differ (quality gap; no decision needed beyond the approach)
+**Evidence:** in the Claude Code session all five trips shared legs 1 and 2 (FI 622 + FI 450, then easyJet U2 5711) and differed only in the return flight ($810 to $845). The beam kept partial trips ranked by projected price, and the top partials came from one parent.
+**Proposal (needs Gabriel's approval):**
+- In the beam, keep at most one partial trip per distinct flight on the previous leg before filling the remaining places, so the width spreads across different earlier legs. No extra requests.
+- In the final selection, allow at most 2 results that share the same first N−1 legs.
+**Tests first:** synthetic chains where one parent dominates on price; the beam still takes the cheapest partial per distinct previous flight; the final five include at least two different leg-1 or leg-2 flights when they exist; existing request-count and refill tests keep passing. **Live check afterwards** (billed, ask first): repeat the New York, London, Paris search and compare.
+
+### 2. Decide the same-city radius (decision, then a small PR)
+**Evidence:** `places.same_city` uses 100 km; Southend (SEN, 81 km from Heathrow) counts as London, and Google's own location data also lists it under London. The tool discloses the airport change.
+**What the radius affects:** every airport `airportsdata` labels "London" (LHR, LGW, STN, LTN, LCY) matches by name whatever the distance, so the radius only matters for airports with another label. Measured: Southend is 81 km from Heathrow, 77 from Gatwick, 81 from Luton, 47 from Stansted and 45 from London City; Newark is 33 km from JFK, Rome's CIA 29 km from FCO, Beauvais 58 km from CDG, San Jose 49 km from SFO, Philadelphia 151 km from JFK.
+**Options:** keep 100 km; lower it to 75 km (Southend no longer matches Heathrow, Gatwick or Luton but still matches Stansted and London City; Newark, CIA, Beauvais and San Jose still match); or add a per-leg switch that forbids airport changes. **Recommendation:** keep 100 km and keep disclosing the change, unless Gabriel prefers otherwise. If it changes, `tests/test_places.py` and `spec.md` §3.4 change together.
+
+### 3. Per-leg customization (largest item; blocked on two decisions)
+Spec §3.4: replace one leg of a returned trip while the other legs stay fixed, with a refreshed whole-trip price, and `STALE_SELECTION` for a missing, expired or mismatched id.
+**Decisions needed first:**
+- **Snapshot expiry.** The spec ties it to the flight-cache TTL, which is still open (Nadia's cache work, issue #7).
+- **Session scope.** The server keeps a snapshot of each returned trip. Over stdio there is one caller; for hosted use it must be per caller or session. Decide before building.
+- Where snapshots live: in memory is enough for stdio; a hosted deployment may need Redis.
+**Build:** a `customization` argument `{itinerary_id, leg_index}`; resolve the id to the snapshot; re-run only the changed leg's search with the other flights fixed; return up to five complete revised trips, each with the changed leg and the new whole-trip price; never accept a provider token or URL as an id.
+**Tests first** (the plan's list): fixed-other-leg customization, stale or unknown id, expired id, index out of range, same eligibility rules after the change, no partial trips. **Recordings needed:** a real follow-up request that fixes legs 1 and 3 and varies leg 2, to see whether SearchApi supports it. That costs billed requests.
+
+### 4. Children and infants (blocked on a team decision)
+Both tools reject them (`UNSUPPORTED_FILTER`) because SearchApi returns one party total and a child's fare can differ. Needs Nadia, Patrick and Gabriel to agree on a pricing rule. Once decided, lift the rejection in `search_flights` and `search_multi_city` together and add tests and a recording.
+
+### 5. Latency and cost
+A 3-leg search took 109 s of the 120 s deadline once, and a request reached the 45 s limit. Options: run a stage's requests in parallel (cuts a 3-leg search to about 45 s) but **first check SearchApi's rate limits**; re-measure latency over more samples before changing 45 s or 120 s. Also still open: per-run and per-caller spend caps and a ledger (`spec.md` §6); only the per-call cap of 10 exists.
+
+### 6. Smaller items
+- **Result size:** each of 5 trips repeats a long Google Flights link for the trip and every leg. Trimming changes the result contract (spec says each leg has a link), so decide first.
+- **Unverified provider behavior:** the last step's `price` vs the sum of separate fares, pricing for 2+ adults, why some branches return "no results" (the low-cost-carrier theory was not supported). Each needs a billed recording.
+- **Docs:** add a `search_multi_city` row to the `CHECKS.md` Tools table (323 tests; Claude Code session in #30) and tick the README roadmap box only when customization lands.
+- **Not ours:** `search_airports` returns rail stations as airports (comment on issue #19 for Nadia).
+
+## How to verify any of this
+`python3 -m pytest tests -q` (expect the 84 baseline errors until Patrick's tools exist); mutation checks for every new rule; a live run only with Gabriel's approval for billed requests; a fresh Claude Code session (restart it after code changes) for transcripts; scan every fixture and transcript for the key before committing.
