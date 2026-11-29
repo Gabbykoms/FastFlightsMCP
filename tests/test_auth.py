@@ -324,6 +324,16 @@ async def test_a_valid_token_lists_all_five_tools(application, tokens):
                      "search_flights", "search_multi_city"]
 
 
+async def test_the_app_keeps_no_session_between_requests(application, tokens):
+    """Stateless: a request with no earlier initialize and no session id is served on its own, so a
+    caller's identity can never be inherited from a session another caller opened."""
+    headers = {"Authorization": f"Bearer {tokens['alice']}", "Accept": "application/json, text/event-stream"}
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=application),
+                                  base_url="http://localhost:8000", headers=headers) as http:
+        response = await http.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert response.status_code == 200 and "search_flights" in response.text
+
+
 @pytest.mark.parametrize("which", ["none", "wrong", "revoked"])
 async def test_strangers_are_turned_away_before_any_tool_runs(application, auth, tokens, which):
     gateway = importlib.import_module("fastflights_mcp.gateway")

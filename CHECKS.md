@@ -710,3 +710,31 @@ alert.
   count and only the SearchApi account's own cap is the hard limit. Until authentication (Stage 3), every
   HTTP caller is `anonymous` and shares one allowance of 50 a day. The $0.004 per request is an estimate
   from our recordings, not from SearchApi's billing.
+
+### Stage 3: bearer-token authentication (2026-11-29)
+
+- Why: the hosted server could not tell who was calling, so it could not refuse strangers or charge
+  requests to the right caller. Plan: `deployment-plan.md` (kept local), Stage 3; decision D2 (static
+  bearer tokens).
+- Tests first (#40: 57 failing), then `src/fastflights_mcp/auth.py` plus edits to `server.py`.
+  `python3 -m fastflights_mcp.auth NAME` makes a token (shown once) and the matching
+  `"NAME": "sha256:..."` entry for `FASTFLIGHTS_CALLER_TOKENS`; only hashes are stored. `Verifier`
+  compares a token's hash with every stored hash in constant time. `BearerAuthMiddleware` answers every
+  failure (no header, wrong scheme, unknown or revoked token) with the same 401, never runs the app, and
+  sets the caller's name (never the token) as the identity that `spend.current_caller()` reads, resetting
+  it after the request. `build_http_app` serves the stateless HTTP app behind it. `--http` now refuses to
+  start without valid callers (checked before spend control is enabled) and serves on 127.0.0.1:8000
+  through `_serve_http` (uvicorn); stdio mode is unchanged.
+- Command: `python3 -m pytest tests -q`. Before: 496 passed. Actual result now: **554 passed** (496 plus 58;
+  the 58th is a stateless-app test added after the mutation check).
+- Mutation check: 16 breaks (plain compare, early return on a match, scheme unchecked, no
+  `WWW-Authenticate`, every path exempt, identity lost or left set after the request, a stateful app,
+  duplicate hashes or the name `anonymous` allowed, plain tokens accepted in the configuration, a
+  short token, spend control enabled before callers are checked, serving without the middleware,
+  binding to all interfaces). The first run missed one real gap (a stateful app passed every test);
+  a test now covers it. 15 of 16 are caught; the survivor (dropping the empty-token check) is
+  equivalent, since an empty token fails verification anyway.
+- **Not verified:** no real request or deployment. Tests run in process with fake upstreams. The SDK's
+  Host-header check allows only localhost, so the public hostname must be configured at deployment
+  (Stage 4). Tokens are static: revoking one means editing the configuration and redeploying. There
+  is no rate limit on failed attempts; the platform and the per-caller allowance bound the damage.

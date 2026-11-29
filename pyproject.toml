@@ -17,7 +17,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
 ]
-dependencies = ["mcp>=2,<3", "httpx", "pydantic", "airportsdata==20260905", "tzdata"]
+dependencies = ["mcp>=2,<3", "uvicorn", "httpx", "pydantic", "airportsdata==20260905", "tzdata"]
 
 [project.urls]
 Repository = "https://github.com/Gabbykoms/FastFlightsMCP"
