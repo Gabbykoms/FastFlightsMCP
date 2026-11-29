@@ -228,6 +228,49 @@ def test_concurrent_threads_cannot_both_take_the_last_units(spend, clock):
     assert outcomes.count(True) == 50 and ledger.used("alice") == 50
 
 
+def test_the_lock_holds_even_when_threads_are_slowed_between_reading_and_deciding(spend, clock):
+    """The plain thread test passes without a lock: the read-check-update is too short for threads
+    to interleave. A limit that sleeps while it is compared opens the gap between reading the count
+    and acting on it, so a missing lock lets threads decide on a stale count."""
+    import time
+
+    class SlowLimit:
+        def __init__(self, n):
+            self.n = n
+
+        def __lt__(self, other):        # `count > limit` falls back to `limit.__lt__(count)`
+            time.sleep(0.001)
+            return other > self.n
+
+    ledger = spend.InMemoryLedger(per_caller_per_day=SlowLimit(50), global_per_day=1000, now=clock)
+    start = threading.Barrier(100)
+    outcomes = []
+
+    def attempt():
+        start.wait()
+        try:
+            ledger.reserve("alice", 1)
+            outcomes.append(True)
+        except spend.SpendLimitExceeded:
+            outcomes.append(False)
+
+    with ThreadPoolExecutor(max_workers=100) as pool:
+        for future in [pool.submit(attempt) for _ in range(100)]:
+            future.result()
+    assert outcomes.count(True) == 50 and ledger.used("alice") == 50
+
+
+def test_closing_a_reservation_from_yesterday_does_not_touch_today(spend, clock):
+    ledger = ledger_of(spend, clock)
+    clock.value = clock.value.replace(hour=23, minute=59)
+    old = ledger.reserve("alice", 10)
+    old.consume(2)
+    clock.advance(minutes=2)                   # now it is the next day
+    use(ledger, "alice", 5)
+    old.close()                                # yesterday's 8 unused units are not today's
+    assert ledger.used("alice") == 5 and ledger.used_total() == 5
+
+
 async def test_concurrent_tasks_cannot_both_take_the_last_units(spend, clock):
     ledger = ledger_of(spend, clock, per_caller=50, total=1000)
 
