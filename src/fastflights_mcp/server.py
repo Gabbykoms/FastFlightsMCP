@@ -52,3 +52,4 @@ def main(argv: Sequence[str] | None = None) -> None:
 # so registration happens whenever the package is loaded, not only when the
 # server starts.
 import fastflights_mcp.tools.search_airports  # noqa: E402, F401
+import fastflights_mcp.tools.find_cheapest_dates  # noqa: E402, F401
