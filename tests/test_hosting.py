@@ -17,13 +17,15 @@ fastflights_mcp.server
   main(["--http"]) reads the settings together with the callers and the spend limits BEFORE enabling
       anything or serving, builds the app with the allowed hostnames, and serves it on settings.host and
       settings.port through _serve_http.
-  GET /healthz               answers 200 {"status": "ok"} with no token, whatever the Host header, makes
+  GET /health                answers 200 {"status": "ok"} with no token, whatever the Host header, makes
                              no SearchApi request and reveals nothing else.
 fastflights_mcp.auth
   build_http_app(server, callers, allowed_hosts=())
       The SDK refuses requests whose Host header is not on its allowed list (HTTP 421). The localhost
       names stay allowed; each name in allowed_hosts is allowed as well, with or without a port.
-      Only /healthz is exempt from authentication (exactly that path).
+      Only /health is exempt from authentication (exactly that path). It is not /healthz: Cloud Run's front
+      end reserves paths ending in "z" and answers them with its own 404 before the container sees them
+      (found on the first real deployment).
 """
 import importlib
 import json
@@ -239,10 +241,15 @@ async def test_a_real_mcp_client_works_over_the_public_hostname(application, tok
 
 # --- the health URL ------------------------------------------------------------------------
 
+def test_the_health_path_is_not_one_cloud_run_reserves(auth):
+    assert auth.HEALTH_PATH == "/health"
+    assert not auth.HEALTH_PATH.endswith("z")
+
+
 @pytest.mark.parametrize("host", ["localhost", PUBLIC, "10.1.2.3"])
 async def test_health_answers_without_a_token_whatever_the_host(application, host):
     async with http(application, host) as client:
-        response = await client.get("/healthz")
+        response = await client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert response.headers["content-type"].startswith("application/json")
@@ -258,7 +265,7 @@ async def test_health_costs_nothing_and_reveals_nothing(application, tokens):
     gateway.add_before_request(record)
     try:
         async with http(application) as client:
-            response = await client.get("/healthz")
+            response = await client.get("/health")
     finally:
         gateway.remove_before_request(record)
     assert attempts == []
@@ -267,10 +274,10 @@ async def test_health_costs_nothing_and_reveals_nothing(application, tokens):
 
 async def test_health_is_read_only(application):
     async with http(application) as client:
-        assert (await client.post("/healthz")).status_code == 405
+        assert (await client.post("/health")).status_code == 405
 
 
-@pytest.mark.parametrize("path", ["/healthz/", "/healthz/extra", "/health", "/nothing"])
+@pytest.mark.parametrize("path", ["/health/", "/health/extra", "/healthz", "/nothing"])
 async def test_only_the_exact_health_path_skips_authentication(application, path):
     async with http(application) as client:
         response = await client.get(path)
