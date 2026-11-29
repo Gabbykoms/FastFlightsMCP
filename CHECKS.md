@@ -647,3 +647,34 @@ alert.
 - **Real search (Gabriel approved, 1 billed request, about $0.004):** through `uvx --no-cache fastflights-mcp`, key forwarded to the server, no model: `search_flights` JFK to LIS on 2027-01-27, economy, 1 adult. No error, 1.5 s, 5 itineraries, recommended TP 210 nonstop at $270. The script asserted the key was absent from the result.
 - **Not verified:** a Claude Code session using the published package (the repository's `.mcp.json` runs the source copy, so such a session must start outside the repo); `search_multi_city` through the published package; any system other than macOS; behavior of future releases (a published version can never be changed).
 - **Known issue for 0.1.1:** without a key, `search_airports` says "Retry shortly, or check the server's SearchApi configuration" instead of a `CONFIGURATION_ERROR` like the other tools. Gabriel decided to fix it in the next release.
+
+## Hosting
+
+### Stage 1: one SearchApi gateway (2026-11-29)
+
+- Why: billed SearchApi requests left the server through three separate code paths
+  (`provider._request`, `search_airports._location_search`, `tools/_searchapi.get_json`), each reading the
+  key, building the header and mapping errors on its own. A hosted server cannot count or limit spend
+  without one choke point. Plan: `deployment-plan.md` (kept local), Stage 1.
+- Tests first (#36: 32 failing), then this change: `src/fastflights_mcp/gateway.py` with `api_key()`,
+  `add_before_request` / `remove_before_request`, `send` (async) and `send_sync`. A hook runs once per
+  attempt (a retry is a new attempt) with a copy of the parameters, and one that raises refuses the
+  request, so nothing is sent. `provider.py`, `search_airports.py` and `tools/_searchapi.py` now call it;
+  no other module knows SearchApi's URL or builds the Authorization header (a test scans for that). The
+  change removes more lines than it adds (17 added, 37 removed in the three existing files).
+- Command: `python3 -m pytest tests -q`. Before: 407 passed. Actual result now: **443 passed** (407 plus
+  36 gateway tests).
+- Mutation check: the gateway and its callers were broken in 19 ways (hooks not called in either send,
+  called twice, handed the live dict, run in reverse, a refusal swallowed, removal ignored, the key put in
+  the URL, the header dropped, `raise_for_status` dropped in either send, the key not stripped or a blank
+  key accepted, each of the four callers bypassing the gateway, the airport tool hiding a refusal again,
+  the airport and flight key checks bypassed). The first run missed two (a hook editing its argument, and
+  `send_sync` with HTTP errors); both were gaps in the tests, fixed, and are now caught. All 19 are caught.
+- Behavior change: `search_airports` now passes a `ToolError` from the gateway to the model instead of
+  replacing it with its generic "Upstream airport lookup failed. Retry shortly" message. Without a key it
+  now says `CONFIGURATION_ERROR: SEARCHAPI_API_KEY is not set on the server`, which fixes the first-run
+  message problem recorded under Release for 0.1.0. Not yet released.
+- **Not verified:** no real SearchApi request was made in this change, so the live path through the
+  gateway is untested against the real service; the gateway enforces nothing by itself (no hook is
+  registered yet, spend limits are Stage 2); `search_airports` still makes a blocking call inside an
+  async tool (Nadia's issue #19).

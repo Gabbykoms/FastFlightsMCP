@@ -14,7 +14,6 @@ Two seams tests rely on:
 """
 import functools
 import logging
-import os
 import re
 from typing import Annotated, Optional
 
@@ -22,6 +21,7 @@ import airportsdata
 import httpx
 from pydantic import BaseModel, Field
 
+from fastflights_mcp import gateway
 from fastflights_mcp.server import mcp
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -120,23 +120,11 @@ def _location_search(query: str) -> list[dict]:
     list (recorded in tests/fixtures/searchapi/location_search_new_york.json).
     `_to_matches` turns it into the tool's result.
     """
-    api_key = os.environ.get("SEARCHAPI_API_KEY")
-    if not api_key:
-        # No upstream call without a credential; raise so the caller never sees
-        # an empty result that pretends the upstream was queried.
-        raise RuntimeError("SEARCHAPI_API_KEY is not set in the server environment")
-    response = httpx.get(
-        "https://www.searchapi.io/api/v1/search",
-        params={
-            "engine": "google_flights_location_search",
-            "q": query,
-        },
-        # The key goes in a header, never the URL: httpx logs URLs and puts them in
-        # exception text.
-        headers={"Authorization": f"Bearer {api_key}"},
-        timeout=_REQUEST_TIMEOUT,
+    response = gateway.send_sync(
+        gateway.api_key(),
+        {"engine": "google_flights_location_search", "q": query},
+        _REQUEST_TIMEOUT,
     )
-    response.raise_for_status()
     payload = response.json()
     locations = payload.get("locations") if isinstance(payload, dict) else None
     if not isinstance(locations, list):
@@ -179,6 +167,9 @@ async def search_airports(
 
     try:
         locations = _location_search(query)
+    except ToolError:
+        # A refusal or CONFIGURATION_ERROR from the gateway is already actionable and sanitized.
+        raise
     except httpx.HTTPStatusError as error:
         # Log the category only; never echo the response body or URL, both
         # of which can carry provider text or request details.

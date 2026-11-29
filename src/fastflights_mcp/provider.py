@@ -46,7 +46,6 @@ import functools
 import hashlib
 import json
 import logging
-import os
 import time
 from datetime import datetime, timedelta
 from typing import Any
@@ -56,9 +55,11 @@ import airportsdata
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from fastflights_mcp import gateway
+
 logger = logging.getLogger(__name__)
 
-SEARCHAPI_URL = "https://www.searchapi.io/api/v1/search"
+SEARCHAPI_URL = gateway.SEARCHAPI_URL
 GENERIC_FLIGHTS_URL = "https://www.google.com/travel/flights"
 MAX_REQUESTS_PER_CALL = 10
 MAX_RETRIES = 1
@@ -231,9 +232,7 @@ async def _request(client: httpx.AsyncClient, key: str, params: dict[str, str],
             raise _CapReached
         usage.used += 1
         try:
-            response = await client.get(SEARCHAPI_URL, params=params,
-                                        headers={"Authorization": f"Bearer {key}"})
-            response.raise_for_status()
+            response = await gateway.send(client, key, params)
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code >= 500 and attempt < MAX_RETRIES:
                 attempt += 1
@@ -274,10 +273,7 @@ def _within(leg: dict[str, Any], origin: list[str], destination: list[str]) -> N
 
 async def fetch_flight_candidates(**query: Any) -> Candidates:
     """Search SearchApi and return normalized, complete one-way or round-trip candidates."""
-    key = (os.environ.get("SEARCHAPI_API_KEY") or "").strip()
-    if not key:
-        raise ToolError("CONFIGURATION_ERROR: SEARCHAPI_API_KEY is not set on the server. "
-                        "The operator must configure it.")
+    key = gateway.api_key()
     usage, exhaustive, unusable = _Usage(), True, 0
     candidates: list[dict[str, Any]] = []
     round_trip = bool(query.get("return_date"))
@@ -357,10 +353,7 @@ async def fetch_multi_city_candidates(**query: Any) -> Candidates:
     by the next-ranked partial trip while the spare request budget allows. The spare never takes
     requests that a later stage needs for its own `width` branches.
     """
-    key = (os.environ.get("SEARCHAPI_API_KEY") or "").strip()
-    if not key:
-        raise ToolError("CONFIGURATION_ERROR: SEARCHAPI_API_KEY is not set on the server. "
-                        "The operator must configure it.")
+    key = gateway.api_key()
     requested, usage = query["legs"], _Usage()
     last = len(requested) - 1
     width = min(MULTI_CITY_BEAM, (MAX_REQUESTS_PER_CALL - 1) // last)
