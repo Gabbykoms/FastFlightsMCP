@@ -738,3 +738,31 @@ alert.
   Host-header check allows only localhost, so the public hostname must be configured at deployment
   (Stage 4). Tokens are static: revoking one means editing the configuration and redeploying. There
   is no rate limit on failed attempts; the platform and the per-caller allowance bound the damage.
+
+### Stage 4: hosting settings, public hostname and health URL (2026-11-29)
+
+- Why: a platform such as Cloud Run sets the listening port, sends the public hostname in the `Host`
+  header and probes a health URL. The SDK's default host check allows only localhost, so every real request
+  would have been answered with HTTP 421. Plan: `deployment-plan.md` (kept local), Stage 4.
+- Tests first (#42: 37 failing), then edits to `server.py` and `auth.py`. `server.http_settings` reads
+  `FASTFLIGHTS_HOST` (default loopback), `PORT` (default 8000, 1-65535, ASCII digits only) and
+  `FASTFLIGHTS_ALLOWED_HOSTS` (comma-separated public hostnames); anything unreadable, or listening beyond
+  loopback without a public hostname, stops startup before spend control is enabled. `build_http_app` now
+  takes `allowed_hosts` and allows those names (with or without a port) plus localhost; any other `Host` is
+  refused with 421 even with a valid token. `GET /healthz` answers `{"status": "ok"}` with no token, makes no
+  SearchApi request, and is the only path that skips authentication (exact match).
+- Command: `python3 -m pytest tests -q`. Before: 556 passed and 37 failing by design. Actual result now:
+  **596 passed** (593 plus 3 added after the mutation check).
+- Mutation check: 24 breaks (health needing a token, a wrong or prefix exemption, the public hostname,
+  localhost, ports or the bare name not allowed, the host check off or left at its default, health leaking
+  the key or accepting POST, a blank host, port bounds, non-ASCII digits, an open host without a public
+  hostname, wrong defaults, blank or untrimmed hostnames, hostnames or settings not passed on, spend
+  enabled before the settings are checked). The first run missed three, all gaps in the tests (a blank host
+  caught only by accident, fullwidth digits accepted as a port, `main` never checked for passing the
+  hostnames on); fixed. All 24 are caught.
+- Cloud Run facts checked in its documentation (not tested here): the request timeout is 300 s by default
+  and can be raised to 3600 s, so our 120 s multi-city deadline fits; this is a deploy flag (Stage 6).
+- **Not verified:** nothing ran on a real platform or network. Whether Cloud Run's probes and proxy behave
+  as the tests assume (Host header, port variable) is checked in Stage 7. Uvicorn's own access log is not
+  reconfigured here. `server.py` imports `starlette` directly; it is installed through `mcp` and is not
+  yet listed as a dependency (awaiting approval).
