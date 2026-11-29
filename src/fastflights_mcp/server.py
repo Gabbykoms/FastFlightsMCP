@@ -1,12 +1,13 @@
 """One MCP application for local hosts, HTTP hosting, and the packaged command."""
 import argparse
 import logging
+import os
 from collections.abc import Sequence
 from typing import Any
 
 from mcp.server import MCPServer
 
-from fastflights_mcp import provider
+from fastflights_mcp import provider, spend
 
 # Tool modules will register on this instance; they must not create another server.
 mcp = MCPServer(
@@ -53,6 +54,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     # credential, so keep that line out of the server's logs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     if args.http:
+        # A hosted server spends the operator's key: count and limit every request.
+        # Unreadable limits raise here, before anything is served.
+        per_caller, total = spend.limits_from_env(os.environ)
+        spend.enable(spend.InMemoryLedger(per_caller, total))
         mcp.run(transport="streamable-http", host="127.0.0.1", port=8000)
     else:
         mcp.run(transport="stdio")

@@ -678,3 +678,35 @@ alert.
   gateway is untested against the real service; the gateway enforces nothing by itself (no hook is
   registered yet, spend limits are Stage 2); `search_airports` still makes a blocking call inside an
   async tool (Nadia's issue #19).
+
+### Stage 2: spend control (2026-11-29)
+
+- Why: a hosted server spends the operator's SearchApi key, and nothing counted or limited requests.
+  Plan: `deployment-plan.md` (kept local), Stage 2; decisions D3 (ledger in memory for now), D6 (50
+  requests per caller and 200 in total per day).
+- Tests first (#38: 50 failing), then `src/fastflights_mcp/spend.py` plus small edits to `provider.py` and
+  `server.py`. An in-memory ledger counts requests per caller and per UTC day with a global daily cap;
+  `reserve` is all-or-nothing under a lock; the allowances reset at 00:00 UTC and a refusal says
+  `RATE_LIMITED` with a retry time. A `call_budget` reserves a call's worst case first (a one-way search
+  1 + 1 retry, a round trip or multi-city search 10) so a search is never cut off halfway, and gives back what
+  it did not use; every attempt, including retries and failed ones, counts through the gateway hook, and a
+  refused call sends nothing. The caller is the SDK access token's `client_id`, or `anonymous`. `--http`
+  turns it on with limits from `FASTFLIGHTS_CALLER_DAILY_REQUESTS` and `FASTFLIGHTS_GLOBAL_DAILY_REQUESTS`
+  (defaults 50 and 200; unreadable values stop the server from starting); stdio mode is unchanged.
+- Command: `python3 -m pytest tests -q`. Before: 443 passed. Actual result now: **495 passed** (443 plus 52).
+- Mutation check: the ledger and its wiring were broken in 27 ways (a missing per-caller or global check,
+  off by one at either limit, units taken before the check, no lock, no daily reset, a zero retry time,
+  unused units not returned or closing twice, a stale reservation touching a new day, consuming past a
+  reservation, a wrong cost, zero accepted as a limit, the caller always anonymous, the hook not
+  registered, not removed or registered twice, an attempt not consumed, a call budget never closed, a
+  refusal without `RATE_LIMITED`, too small a reservation for a one-way, round-trip or multi-city search,
+  and `--http` or stdio mode wired wrongly). The first run missed two, both gaps in the tests (the thread
+  test passed without the lock because the read-check-update is too short for threads to interleave, so a
+  limit that sleeps while compared now opens the gap; and a reservation closed after midnight had no
+  test). Both are fixed. All 27 are caught.
+- Consequence of reserving the worst case: a caller with exactly 1 request left cannot start a one-way
+  search (it could need 2), so in practice a caller gets about 49 one-way searches a day, not 50.
+- **Not verified:** no real SearchApi request was made. The ledger is in memory, so a restart resets every
+  count and only the SearchApi account's own cap is the hard limit. Until authentication (Stage 3), every
+  HTTP caller is `anonymous` and shares one allowance of 50 a day. The $0.004 per request is an estimate
+  from our recordings, not from SearchApi's billing.
