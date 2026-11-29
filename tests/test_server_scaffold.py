@@ -59,6 +59,8 @@ def test_http_startup_uses_loopback(app, monkeypatch):
     """HTTP mode serves through `_serve_http` (authentication wraps the app, so it no longer goes
     through `mcp.run`) and still binds to the loopback address only."""
     import hashlib
+    for name in ("FASTFLIGHTS_HOST", "PORT", "FASTFLIGHTS_ALLOWED_HOSTS"):
+        monkeypatch.delenv(name, raising=False)
     serve = Mock()
     monkeypatch.setattr(app, "_serve_http", serve, raising=False)
     monkeypatch.setattr(app.mcp, "run", Mock())     # never start a real server, whatever main does
