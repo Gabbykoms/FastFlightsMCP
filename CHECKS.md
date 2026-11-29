@@ -764,5 +764,5 @@ alert.
   and can be raised to 3600 s, so our 120 s multi-city deadline fits; this is a deploy flag (Stage 6).
 - **Not verified:** nothing ran on a real platform or network. Whether Cloud Run's probes and proxy behave
   as the tests assume (Host header, port variable) is checked in Stage 7. Uvicorn's own access log is not
-  reconfigured here. `server.py` imports `starlette` directly; it is installed through `mcp` and is not
-  yet listed as a dependency (awaiting approval).
+  reconfigured here. `server.py` imports `starlette` directly; it is now listed as a dependency
+  (approved by Gabriel), like `uvicorn`.
