@@ -766,3 +766,28 @@ alert.
   as the tests assume (Host header, port variable) is checked in Stage 7. Uvicorn's own access log is not
   reconfigured here. `server.py` imports `starlette` directly; it is now listed as a dependency
   (approved by Gabriel), like `uvicorn`.
+
+### Stage 5: container image (2026-11-30)
+
+- Why: the hosted server runs in a container. Plan: `deployment-plan.md` (kept local), Stage 5.
+- Tests first (#44: 21 failing), then `Dockerfile` and `.dockerignore`. One stage on `python:3.12-slim`;
+  it installs this checkout (`pip install .`), not a published package, because PyPI still holds 0.1.0,
+  which has none of the hosting code (decision: release 0.2.0 after staging proves the code). It runs as the
+  non-root user `fastflights`, starts `fastflights-mcp --http`, sets `FASTFLIGHTS_HOST=0.0.0.0` and unbuffered
+  logs, and holds no secret: the key, the token hashes and `FASTFLIGHTS_ALLOWED_HOSTS` come from the platform
+  when it starts. It copies only named paths; `.dockerignore` keeps `env.local`, recovery-code files, `.git`,
+  the local plan and the transcripts out of the build context.
+- Command: `python3 -m pytest tests -q`. Before: 596 passed and 21 failing by design. Actual result now:
+  **617 passed**.
+- Mutation check: 26 breaks (latest, old or non-slim base, two stages, installing from PyPI, the test
+  extras, a kept pip cache, loopback only, buffered logs, copying everything or `env.local`, a missing
+  path, a key or token in `ENV`/`ARG`, a baked-in hostname or port, root or no user, shell-form or stdio
+  start, an entrypoint, and five or more files left out of `.dockerignore`). All 26 are caught.
+- Real build and run (Docker 29.8.2 on this Mac, fake credentials, no SearchApi request possible), for
+  `linux/aarch64` and for `linux/amd64`, the architecture Cloud Run uses: the image builds; it runs as uid
+  999; `GET /healthz` returns 200 `{"status":"ok"}`; `/mcp` without a token returns 401; a wrong `Host`
+  returns 421; a valid token lists all five tools; without `FASTFLIGHTS_ALLOWED_HOSTS` it refuses to
+  start with a clear message.
+- **Not verified:** nothing ran on Cloud Run. The image was not scanned for vulnerabilities, and the base
+  image is pinned by tag (`3.12-slim`), not by digest, so a rebuild can pick up a newer patch release. An
+  `amd64` image built here ran under emulation; it was not run on real x86 hardware.

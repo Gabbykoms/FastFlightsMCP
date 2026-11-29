@@ -1,0 +1,16 @@
+# Keep credentials, history and local files out of the build context.
+env.local
+.env
+*Recovery-Codes*
+.git
+.venv
+__pycache__
+.pytest_cache
+.ruff_cache
+build
+dist
+*.egg-info
+deployment-plan.md
+transcripts
+tests
+.claude
