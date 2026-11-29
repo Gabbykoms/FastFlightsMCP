@@ -535,9 +535,16 @@ def test_enabling_twice_registers_one_hook_and_disabling_removes_it(spend, clock
 
 @pytest.fixture
 def run(monkeypatch):
+    """`main` runs HTTP mode through `_serve_http` (it served through `mcp.run` before the
+    authentication stage), so record either. HTTP mode also needs at least one caller."""
+    import hashlib
     server = importlib.import_module("fastflights_mcp.server")
     calls = []
     monkeypatch.setattr(server.mcp, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
+    monkeypatch.setattr(server, "_serve_http", lambda *args, **kwargs: calls.append((args, kwargs)),
+                        raising=False)
+    monkeypatch.setenv("FASTFLIGHTS_CALLER_TOKENS", '{"tester": "sha256:%s"}'
+                       % hashlib.sha256(b"ffm_tester").hexdigest())
     return server, calls
 
 

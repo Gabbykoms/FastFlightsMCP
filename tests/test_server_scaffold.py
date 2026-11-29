@@ -56,10 +56,17 @@ def test_default_startup_uses_stdio(app, monkeypatch, capsys):
 
 
 def test_http_startup_uses_loopback(app, monkeypatch):
-    run = Mock()
-    monkeypatch.setattr(app.mcp, "run", run)
+    """HTTP mode serves through `_serve_http` (authentication wraps the app, so it no longer goes
+    through `mcp.run`) and still binds to the loopback address only."""
+    import hashlib
+    serve = Mock()
+    monkeypatch.setattr(app, "_serve_http", serve, raising=False)
+    monkeypatch.setattr(app.mcp, "run", Mock())     # never start a real server, whatever main does
+    monkeypatch.setenv("FASTFLIGHTS_CALLER_TOKENS",
+                       '{"tester": "sha256:%s"}' % hashlib.sha256(b"ffm_tester").hexdigest())
     app.main(["--http"])
-    run.assert_called_once_with(transport="streamable-http", host="127.0.0.1", port=8000)
+    serve.assert_called_once()
+    assert serve.call_args.args[1:] == ("127.0.0.1", 8000)
 
 
 @pytest.fixture
