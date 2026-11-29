@@ -5,10 +5,23 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fastflights-mcp"
 version = "0.1.0.dev0"
-description = "MCP server for flight search with SearchApi"
-readme = "README.md"
+description = "MCP server that searches Google Flights through SearchApi"
+readme = "PYPI.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "FastFlightsMCP team"}]
+keywords = ["mcp", "model-context-protocol", "flights", "google-flights", "searchapi"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+]
 dependencies = ["mcp>=2,<3", "httpx", "pydantic", "airportsdata==20260905", "tzdata"]
+
+[project.urls]
+Repository = "https://github.com/Gabbykoms/FastFlightsMCP"
+Issues = "https://github.com/Gabbykoms/FastFlightsMCP/issues"
 
 [project.optional-dependencies]
 test = ["pytest"]
