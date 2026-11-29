@@ -6,7 +6,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants (Claude
 
 The assistant calls FastFlightsMCP's tools, gets structured flight data back, and reasons over it: comparing options, flexing dates, and explaining trade-offs.
 
-> **Status:** Week 9. `search_flights` and `search_airports` are implemented and tested, and were run live through Claude Code (see `CHECKS.md`). `search_multi_city` is implemented and tested offline (complete trips only, not yet run live); `find_cheapest_dates`, `get_price_insight`, caching, hosting and the `uvx` package are not implemented yet; the sections for them below describe the plan. `search_flights` supports adults only for now: children and infants are rejected.
+> **Status:** alpha. **Version 0.1.0 is published on [PyPI](https://pypi.org/project/fastflights-mcp/)**; run it with `uvx fastflights-mcp` (see Installation). `search_airports`, `search_flights` and `search_multi_city` (complete trips only) are implemented, tested and were run live (see `CHECKS.md`). `find_cheapest_dates`, `get_price_insight`, caching and hosted deployment are not implemented yet; the sections for them below describe the plan. Children and infants are rejected for now: searches are adults only.
 
 ---
 
@@ -133,39 +133,52 @@ Real output of `search_flights` (shortened: one of five results, one of three or
 
 ---
 
-## Installation (planned)
+## Installation
 
-These commands describe the intended setup once the implementation and packaging files exist. The `uvx` command requires publishing the package first.
+### From PyPI
+
+You need [`uv`](https://docs.astral.sh/uv/), Python 3.11 or newer, and your own [SearchApi](https://www.searchapi.io) key. Searches are billed to your SearchApi account.
 
 ```bash
-# Run directly
 uvx fastflights-mcp
-
-# Or install from source
-git clone https://github.com/gabbykoms/FastFlightsMCP.git
-cd FastFlightsMCP
-uv sync
-uv run fastflights-mcp
 ```
 
-### Claude Desktop
-
-Add to `claude_desktop_config.json`:
+Your MCP host normally starts the server itself. For Claude Desktop, add to `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "fastflights": {
       "command": "uvx",
-      "args": ["fastflights-mcp"]
+      "args": ["fastflights-mcp"],
+      "env": {"SEARCHAPI_API_KEY": "your-key"}
     }
   }
 }
 ```
 
-### Claude Code
+For Claude Code, export the key in your shell first, then add the server:
 
-For the Week 9 lab, commit this `.mcp.json` in the repository root:
+```bash
+export SEARCHAPI_API_KEY=...
+claude mcp add fastflights -- uvx fastflights-mcp
+```
+
+`uvx` caches the version it first downloads; use `uvx fastflights-mcp@latest` to pick up a newer release.
+
+### From source (development)
+
+```bash
+git clone https://github.com/Gabbykoms/FastFlightsMCP.git
+cd FastFlightsMCP
+python3 -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+python3 -m pip install -r requirements.txt
+python3 -m pip install -e .
+python3 -m pytest tests -q
+```
+
+For the Week 9 lab, the repository's `.mcp.json` registers the source copy with Claude Code, so a session started in this folder runs the source and not the published package:
 
 ```json
 {
@@ -178,24 +191,7 @@ For the Week 9 lab, commit this `.mcp.json` in the repository root:
 }
 ```
 
-With the planned files in place, set up the local package so the root launcher can import it:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-python3 -m pip install -r requirements.txt
-python3 -m pip install -e .
-python3 client.py
-orclaude
-```
-
 Start `orclaude` from the repository root with the virtual environment active, approve the server, and check `/mcp`. Ask a question requiring a tool, then export the session with `/export transcripts/week09-claude-code.txt`. Every teammate runs the verification locally; one committed transcript is sufficient. If a side-effect tool is added, exercise its pending-request behavior too.
-
-Published-package installation remains available as a separate planned option:
-
-```bash
-claude mcp add fastflights -- uvx fastflights-mcp
-```
 
 ---
 
@@ -244,7 +240,7 @@ FastFlightsMCP/
 
 Week 9 follows the lab's commit sequence: working rules, approved plan, failing tests per tool, implementation per tool, then checks and findings. After verification, tag the submission `week09-submitted` and push the commits and tag. The team makes one Moodle submission.
 
-- [x] **v0.1** Core server, `search_flights` (one-way + round-trip), `search_airports` (Week 9; one-way verified live, round trips verified only against recorded responses)
+- [x] **v0.1** Core server, `search_flights` (one-way + round-trip), `search_airports` (Week 9; one-way verified live, round trips verified only against recorded responses). Published to PyPI as 0.1.0.
 - [ ] **v0.2** Caching, rate limiting, and provider-response handling with fixture-based tests
 - [ ] **v0.3** `find_cheapest_dates` and `search_multi_city` (`search_multi_city` complete-trip search is implemented; per-leg customization is not)
 - [ ] **v0.4** Price insights, streamable HTTP transport for remote hosting
@@ -273,6 +269,6 @@ SearchApi charges. No spending totals have been verified for this draft.
 |---|---|---|
 | OpenRouter model calls | Pending reconciliation | Provider usage and evaluation logs |
 | SearchApi searches | Pending reconciliation | Attempt counts and provider billing records |
-| Hosting / distribution | Pending setup | Deployment and release records |
+| Hosting / distribution | PyPI package published (free); hosted deployment not started | Release records in `CHECKS.md` |
 
 Explain project totals above about $10, as requested by the course brief.
