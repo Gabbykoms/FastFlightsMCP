@@ -23,6 +23,7 @@ from typing import Mapping, TextIO
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
+from mcp.server.transport_security import TransportSecuritySettings
 
 TOKEN_PREFIX = "ffm_"
 CALLER_TOKENS_VARIABLE = "FASTFLIGHTS_CALLER_TOKENS"
@@ -122,10 +123,28 @@ class BearerAuthMiddleware:
         await send({"type": "http.response.body", "body": _UNAUTHORIZED_BODY})
 
 
-def build_http_app(server, callers: Mapping[str, str]):
-    """The server's streamable HTTP app, stateless, behind bearer-token authentication."""
-    app = server.streamable_http_app(stateless_http=True)
-    app.add_middleware(BearerAuthMiddleware, verifier=Verifier(callers))
+HEALTH_PATH = "/healthz"
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+
+
+def _transport_security(allowed_hosts: tuple[str, ...]) -> TransportSecuritySettings:
+    """The SDK's Host check: the localhost names always, plus the configured public hostnames."""
+    names = [*LOCAL_HOSTS, *allowed_hosts]
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[pattern for name in names for pattern in (name, f"{name}:*")],
+        allowed_origins=[f"{scheme}://{pattern}" for name in names for scheme in ("http", "https")
+                         for pattern in (name, f"{name}:*")])
+
+
+def build_http_app(server, callers: Mapping[str, str], allowed_hosts: tuple[str, ...] = ()):
+    """The server's streamable HTTP app, stateless, behind bearer-token authentication.
+
+    `allowed_hosts` are the public hostnames the platform sends in the Host header; without them the
+    SDK answers every non-local request with HTTP 421. Only the health path skips authentication."""
+    app = server.streamable_http_app(stateless_http=True,
+                                     transport_security=_transport_security(tuple(allowed_hosts)))
+    app.add_middleware(BearerAuthMiddleware, verifier=Verifier(callers), exempt_paths=(HEALTH_PATH,))
     return app
 
 
