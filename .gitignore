@@ -23,3 +23,5 @@ dist/
 
 # Local API key file; never committed
 env.local
+test-token.md
+
