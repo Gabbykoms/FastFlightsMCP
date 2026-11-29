@@ -7,7 +7,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
-from fastflights_mcp import provider, spend
+from fastflights_mcp import auth, provider, spend
 
 # Tool modules will register on this instance; they must not create another server.
 mcp = MCPServer(
@@ -40,12 +40,20 @@ _search_flights.register(mcp)
 _search_multi_city.register(mcp)
 
 
+def _serve_http(app: Any, host: str, port: int) -> None:
+    """The one place that runs the HTTP app; tests replace it."""
+    import uvicorn
+
+    uvicorn.run(app, host=host, port=port)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Start stdio by default, or a local streamable HTTP endpoint with --http."""
     parser = argparse.ArgumentParser(description="Start the FastFlights MCP server.")
     parser.add_argument(
         "--http", action="store_true",
-        help="Serve streamable HTTP on http://127.0.0.1:8000/mcp (development).",
+        help="Serve streamable HTTP on http://127.0.0.1:8000/mcp. Needs callers in "
+             "FASTFLIGHTS_CALLER_TOKENS (python3 -m fastflights_mcp.auth NAME makes one).",
     )
     args = parser.parse_args(argv)
     # stderr is the logging default. stdout belongs to the stdio MCP protocol.
@@ -54,11 +62,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     # credential, so keep that line out of the server's logs.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     if args.http:
-        # A hosted server spends the operator's key: count and limit every request.
-        # Unreadable limits raise here, before anything is served.
+        # A hosted server spends the operator's key: know who is calling, and count and limit every
+        # request. Missing callers or unreadable limits raise here, before anything is enabled or served.
+        callers = auth.load_callers(os.environ)
         per_caller, total = spend.limits_from_env(os.environ)
         spend.enable(spend.InMemoryLedger(per_caller, total))
-        mcp.run(transport="streamable-http", host="127.0.0.1", port=8000)
+        _serve_http(auth.build_http_app(mcp, callers), "127.0.0.1", 8000)
     else:
         mcp.run(transport="stdio")
 
