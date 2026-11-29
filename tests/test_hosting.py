@@ -96,7 +96,7 @@ def test_a_platform_can_set_the_host_the_port_and_the_public_hostnames(server):
     assert settings.allowed_hosts == (PUBLIC, "other.example.com")
 
 
-@pytest.mark.parametrize("port", ["abc", "", "0", "-1", "65536", "80.5", "8080 8081"])
+@pytest.mark.parametrize("port", ["abc", "", "0", "-1", "65536", "80.5", "8080 8081", "８０８０", "٨٠٨٠"])
 def test_an_unusable_port_is_an_error(server, port):
     with pytest.raises(ValueError):
         server.http_settings({"PORT": port})
@@ -120,6 +120,8 @@ def test_loopback_needs_no_public_hostname(server, host):
 def test_a_blank_host_is_an_error_not_a_silent_default(server, host):
     with pytest.raises(ValueError):
         server.http_settings({"FASTFLIGHTS_HOST": host})
+    with pytest.raises(ValueError):       # also when public hostnames are given
+        server.http_settings({"FASTFLIGHTS_HOST": host, "FASTFLIGHTS_ALLOWED_HOSTS": PUBLIC})
 
 
 # --- starting the server -------------------------------------------------------------------
@@ -141,6 +143,21 @@ def test_a_platform_configuration_is_served_on_that_host_and_port(server, run, s
     server.main(["--http"])
     (args, _), = run
     assert args[1:] == ("0.0.0.0", 8080)
+
+
+async def test_the_started_app_accepts_the_configured_public_hostname_only(server, run, spend, callers,
+                                                                           tokens, monkeypatch):
+    monkeypatch.setenv("FASTFLIGHTS_CALLER_TOKENS", json.dumps(callers))
+    monkeypatch.setenv("FASTFLIGHTS_HOST", "0.0.0.0")
+    monkeypatch.setenv("FASTFLIGHTS_ALLOWED_HOSTS", PUBLIC)
+    server.main(["--http"])
+    (args, _), = run
+    app = args[0]
+    async with app.router.lifespan_context(app):
+        async with http(app, PUBLIC, tokens["alice"], **ACCEPT) as client:
+            assert (await client.post("/mcp", json=LIST_TOOLS)).status_code == 200
+        async with http(app, "evil.example.com", tokens["alice"], **ACCEPT) as client:
+            assert (await client.post("/mcp", json=LIST_TOOLS)).status_code == 421
 
 
 @pytest.mark.parametrize("variable,value", [("PORT", "abc"), ("FASTFLIGHTS_HOST", "0.0.0.0")])
