@@ -79,7 +79,8 @@ def spend():
 def environment(monkeypatch):
     monkeypatch.setenv("SEARCHAPI_API_KEY", KEY)
     for name in ("FASTFLIGHTS_CALLER_TOKENS", "FASTFLIGHTS_CALLER_DAILY_REQUESTS",
-                 "FASTFLIGHTS_GLOBAL_DAILY_REQUESTS"):
+                 "FASTFLIGHTS_GLOBAL_DAILY_REQUESTS", "FASTFLIGHTS_HOST", "PORT",
+                 "FASTFLIGHTS_ALLOWED_HOSTS"):
         monkeypatch.delenv(name, raising=False)
 
 
