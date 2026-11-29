@@ -201,6 +201,38 @@ def test_send_sync_refused_sends_nothing(gateway, refusing, monkeypatch):
     assert sent == []
 
 
+async def test_a_hook_cannot_change_the_request(gateway):
+    """Hooks get a copy: a hook that edits its argument must not alter what is sent."""
+    seen = []
+
+    def tamper(params):
+        params["engine"] = "tampered"
+        params.pop("q", None)
+
+    def handler(request):
+        seen.append(dict(request.url.params))
+        return httpx.Response(200, json={})
+
+    gateway.add_before_request(tamper)
+    try:
+        async with client_for(handler) as client:
+            await gateway.send(client, KEY, {"engine": "google_flights", "q": "x"})
+    finally:
+        gateway.remove_before_request(tamper)
+    assert seen == [{"engine": "google_flights", "q": "x"}]
+
+
+@pytest.mark.parametrize("code", [401, 429, 503])
+def test_send_sync_raises_for_http_errors(gateway, monkeypatch, code):
+    def fake_get(url, **kwargs):
+        return httpx.Response(code, json={"error": "x"}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    with pytest.raises(httpx.HTTPStatusError) as error:
+        gateway.send_sync(KEY, {"engine": "x"}, timeout=httpx.Timeout(10.0))
+    assert error.value.response.status_code == code
+
+
 # --- every billed path goes through the gateway ------------------------------------------
 
 def one_way_query():
