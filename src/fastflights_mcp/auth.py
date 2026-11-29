@@ -123,7 +123,8 @@ class BearerAuthMiddleware:
         await send({"type": "http.response.body", "body": _UNAUTHORIZED_BODY})
 
 
-HEALTH_PATH = "/healthz"
+# Not "/healthz": Cloud Run reserves paths ending in "z" and answers them before the container sees them.
+HEALTH_PATH = "/health"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 
 

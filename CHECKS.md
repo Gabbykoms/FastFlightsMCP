@@ -749,7 +749,7 @@ alert.
   `FASTFLIGHTS_ALLOWED_HOSTS` (comma-separated public hostnames); anything unreadable, or listening beyond
   loopback without a public hostname, stops startup before spend control is enabled. `build_http_app` now
   takes `allowed_hosts` and allows those names (with or without a port) plus localhost; any other `Host` is
-  refused with 421 even with a valid token. `GET /healthz` answers `{"status": "ok"}` with no token, makes no
+  refused with 421 even with a valid token. `GET /health` answers `{"status": "ok"}` with no token, makes no
   SearchApi request, and is the only path that skips authentication (exact match).
 - Command: `python3 -m pytest tests -q`. Before: 556 passed and 37 failing by design. Actual result now:
   **596 passed** (593 plus 3 added after the mutation check).
@@ -785,9 +785,23 @@ alert.
   start, an entrypoint, and five or more files left out of `.dockerignore`). All 26 are caught.
 - Real build and run (Docker 29.8.2 on this Mac, fake credentials, no SearchApi request possible), for
   `linux/aarch64` and for `linux/amd64`, the architecture Cloud Run uses: the image builds; it runs as uid
-  999; `GET /healthz` returns 200 `{"status":"ok"}`; `/mcp` without a token returns 401; a wrong `Host`
+  999; `GET /health` returns 200 `{"status":"ok"}`; `/mcp` without a token returns 401; a wrong `Host`
   returns 421; a valid token lists all five tools; without `FASTFLIGHTS_ALLOWED_HOSTS` it refuses to
   start with a clear message.
 - **Not verified:** nothing ran on Cloud Run. The image was not scanned for vulnerabilities, and the base
   image is pinned by tag (`3.12-slim`), not by digest, so a rebuild can pick up a newer patch release. An
   `amd64` image built here ran under emulation; it was not run on real x86 hardware.
+
+### Stage 7 finding: the health path (2026-11-30)
+
+- What happened: the first real deployment (Cloud Run service `fastflights-staging`, region `us-east1`, one
+  instance, staging limits of 15 requests a day in total and 10 per caller) answered `GET /healthz` with
+  Google's own 404 page. Cloud Run's front end reserves some paths ending in "z" and answers them before the
+  container sees them ([known issues](https://docs.cloud.google.com/run/docs/known-issues)); nothing in
+  the Stage 4 tests could show it, because they never go through Cloud Run.
+- Fix, tests first (#46: 6 failing), then this change: the route is `GET /health` (`auth.HEALTH_PATH`); the old
+  path is now an ordinary path that needs a token. Tests: **618 passed**.
+- Checked on the real staging service before this fix (no SearchApi request): no token, a wrong token and
+  any other path return 401 `{"error":"unauthorized"}`; a valid token lists all five tools, which also shows
+  that the Host allow-list accepts the service's own hostname.
+- **Not verified:** `/health` on the real service until it is redeployed from this change.
