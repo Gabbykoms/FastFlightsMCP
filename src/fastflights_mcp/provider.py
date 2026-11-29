@@ -55,7 +55,7 @@ import airportsdata
 import httpx
 from mcp.server.mcpserver.exceptions import ToolError
 
-from fastflights_mcp import gateway
+from fastflights_mcp import gateway, spend
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +273,13 @@ def _within(leg: dict[str, Any], origin: list[str], destination: list[str]) -> N
 
 async def fetch_flight_candidates(**query: Any) -> Candidates:
     """Search SearchApi and return normalized, complete one-way or round-trip candidates."""
+    # Worst case: a one-way search is one request plus one retry; a round trip may follow every outbound.
+    worst_case = MAX_REQUESTS_PER_CALL if query.get("return_date") else 1 + MAX_RETRIES
+    async with spend.call_budget(worst_case):
+        return await _fetch_flight_candidates(**query)
+
+
+async def _fetch_flight_candidates(**query: Any) -> Candidates:
     key = gateway.api_key()
     usage, exhaustive, unusable = _Usage(), True, 0
     candidates: list[dict[str, Any]] = []
@@ -345,6 +352,12 @@ def _follows(previous: dict[str, Any], leg: dict[str, Any]) -> bool:
 
 
 async def fetch_multi_city_candidates(**query: Any) -> Candidates:
+    """Search a chain of 2 to 6 legs and return normalized, complete multi-city candidates."""
+    async with spend.call_budget(MAX_REQUESTS_PER_CALL):
+        return await _fetch_multi_city_candidates(**query)
+
+
+async def _fetch_multi_city_candidates(**query: Any) -> Candidates:
     """Search a chain of 2 to 6 legs and return normalized, complete multi-city candidates.
 
     Partial trips are expanded best first. A branch is *live* when its response gives at least
