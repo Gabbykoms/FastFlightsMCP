@@ -5,14 +5,13 @@ several requests; `find_cheapest_dates` and `get_price_insight` need exactly one
 response each, so they use `get_json` here. Both paths send the key in a header,
 never in the URL (see #18).
 """
-import os
 from typing import Any, Callable
 
 import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from fastflights_mcp import provider
+from fastflights_mcp import gateway, provider
 
 # SearchApi's `stops` values for the shared `max_stops` argument (None means any).
 STOPS = {0: "nonstop", 1: "one_stop_or_fewer", 2: "two_stops_or_fewer"}
@@ -32,16 +31,11 @@ def base_params(engine: str, origin: list[str], destination: list[str], cabin: s
 
 async def get_json(params: dict[str, str]) -> dict[str, Any]:
     """One SearchApi GET with the key from the server's environment, in a header."""
-    key = (os.environ.get("SEARCHAPI_API_KEY") or "").strip()
-    if not key:
-        raise ToolError("CONFIGURATION_ERROR: SEARCHAPI_API_KEY is not set on the server. "
-                        "The operator must configure it.")
+    key = gateway.api_key()
     async with httpx.AsyncClient(
             transport=provider._TRANSPORT,
             timeout=httpx.Timeout(provider.REQUEST_TIMEOUT_SECONDS)) as client:
-        response = await client.get(provider.SEARCHAPI_URL, params=params,
-                                    headers={"Authorization": f"Bearer {key}"})
-        response.raise_for_status()
+        response = await gateway.send(client, key, params)
     try:
         body = response.json()
     except ValueError:
