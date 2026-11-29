@@ -634,3 +634,16 @@ contact) to a local file and return `pending: true`; it would never send a messa
 or subscribe anyone on the model's say-so. The host's permission prompt is a second
 check, and a person would review the pending file and decide whether to enable the
 alert.
+
+## Release
+
+### PyPI package `fastflights-mcp` 0.1.0 (2026-11-29)
+
+- **Decisions (Gabriel):** publish to PyPI so people run `uvx fastflights-mcp` with their own SearchApi key; MIT license (Nadia and Patrick agreed); the team as public author, no email; a wheel only, so no course material ships (the wheel holds the 8 files of `src/fastflights_mcp/` plus its metadata, 14 files); the PyPI page comes from `PYPI.md`, not the course README. Gabriel owns the PyPI account and ran every upload himself.
+- **Build:** `uv build --wheel` from `main` at `737ec09` (#31 metadata, #33 version). `twine check` passed. The key was scanned for in the wheel: not found.
+- **Rehearsal:** `0.1.0rc1` on TestPyPI (checksum `5cb177c1…c9920` matched). Finding: installing from TestPyPI needs both indexes, because TestPyPI has no `airportsdata==20260905`; a single `pip install -i https://test.pypi.org/simple/ fastflights-mcp` fails to resolve. Real PyPI has no such problem.
+- **Release:** `0.1.0`, `fastflights_mcp-0.1.0-py3-none-any.whl`, SHA-256 `7c73eb687b852f7b1617205a731952e083aa8aeaeef2c399dedfc803d9f9eb25`, uploaded 2026-11-29 01:23 UTC. PyPI's JSON shows the same digest, MIT, the team author, Python 3.11 or newer, and the dependencies. Tag `v0.1.0` on `737ec09`; a GitHub Release is published. Gabriel replaced the account-wide upload token with one limited to this project.
+- **Clean-install check:** `uvx --no-cache fastflights-mcp` from PyPI, outside the repo, built an environment of 34 packages (`mcp 2.3.0`, `httpx 0.29.0`, `pydantic 2.14.4`, `airportsdata 20260905`, `tzdata 2026.6`) on Python 3.12.16 and on 3.11. All three tools were discovered; without a key `search_flights` returned `CONFIGURATION_ERROR` and made no request; `adults=10` was rejected by the schema.
+- **Real search (Gabriel approved, 1 billed request, about $0.004):** through `uvx --no-cache fastflights-mcp`, key forwarded to the server, no model: `search_flights` JFK to LIS on 2027-01-27, economy, 1 adult. No error, 1.5 s, 5 itineraries, recommended TP 210 nonstop at $270. The script asserted the key was absent from the result.
+- **Not verified:** a Claude Code session using the published package (the repository's `.mcp.json` runs the source copy, so such a session must start outside the repo); `search_multi_city` through the published package; any system other than macOS; behavior of future releases (a published version can never be changed).
+- **Known issue for 0.1.1:** without a key, `search_airports` says "Retry shortly, or check the server's SearchApi configuration" instead of a `CONFIGURATION_ERROR` like the other tools. Gabriel decided to fix it in the next release.
