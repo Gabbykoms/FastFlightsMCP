@@ -6,7 +6,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants (Claude
 
 The assistant calls FastFlightsMCP's tools, gets structured flight data back, and reasons over it: comparing options, flexing dates, and explaining trade-offs.
 
-> **Status:** alpha. **Version 0.1.0 is published on [PyPI](https://pypi.org/project/fastflights-mcp/)**; run it with `uvx fastflights-mcp` (see Installation). `search_airports`, `search_flights` and `search_multi_city` (complete trips only) are implemented, tested and were run live (see `CHECKS.md`). `find_cheapest_dates`, `get_price_insight`, caching and hosted deployment are not implemented yet; the sections for them below describe the plan. Children and infants are rejected for now: searches are adults only.
+> **Status:** alpha. Published on [PyPI](https://pypi.org/project/fastflights-mcp/); run it with `uvx fastflights-mcp` (see Installation). All five tools are implemented and tested: `search_airports`, `search_flights`, `search_multi_city` (complete trips only), `find_cheapest_dates` and `get_price_insight`. The first four have run live; `get_price_insight` has only run against recorded responses so far (see `CHECKS.md`). A hosted deployment (bearer tokens, daily request limits, a container) has run on Google Cloud Run; see Hosted server. Caching is not implemented yet. Children and infants are rejected for now: searches are adults only.
 
 ---
 
@@ -94,13 +94,13 @@ Search a trip of 2 to 6 legs (e.g. `JFK→LHR`, `LHR→CDG`, `CDG→JFK`) and ge
 Each leg must start in the city the previous one ended in; changing airports within a city needs 24 hours in between, and the result says so. The search follows SearchApi's one-request-per-leg chain and keeps the best 3 partial trips at each step within 10 requests per call, so it says when a search is not exhaustive. Customization of a single leg, children and infants are not supported yet.
 
 ### `find_cheapest_dates`
-Given a route and a date window (e.g. "any 7-night trip in March"), scan dates and return the cheapest departure/return combinations. Useful for flexible travelers.
+Given a route and a date window (e.g. "any 7-night trip in March"), return the cheapest departure/return combinations from one request to SearchApi's calendar. Arguments: `origin`, `destination`, `trip_type` (`one_way` or `round_trip`), `depart_start`, `depart_end`, `cabin`, and for round trips `return_start`, `return_end` and optionally `nights` for a fixed stay; also `adults`, `currency`, `max_stops` and `limit`. Windows are limited to 200 departure days or 200 departure/return pairs. Prices are per person, and days without flights are listed separately.
 
 ### `search_airports`
 Resolve a city or airport name to IATA codes (`"new york"` → `JFK`, `LGA`, `EWR`) so the model doesn't have to guess.
 
-### `get_price_insight` *(stretch)*
-Return Google's "prices are currently low / typical / high" signal for a route when available.
+### `get_price_insight`
+Say whether today's price for a trip is low, typical or high, with Google's typical range, the lowest current price and the daily price history, plus what the trip cost on up to 10 past dates you name (`comparison_dates`). It reports Google's signal as returned and never forecasts a fare.
 
 ---
 
@@ -166,6 +166,22 @@ claude mcp add fastflights -- uvx fastflights-mcp
 
 `uvx` caches the version it first downloads; use `uvx fastflights-mcp@latest` to pick up a newer release.
 
+### Hosted server
+
+If someone runs a hosted instance and gives you a URL and a personal token, you need no SearchApi key and nothing to install:
+
+```bash
+claude mcp add --transport http fastflights https://HOST/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+To run your own, start `fastflights-mcp --http`. It refuses to start without callers. Make a token for each person (it prints the token once and the hash line the server keeps; the server stores only hashes):
+
+```bash
+python3 -m fastflights_mcp.auth alice
+```
+
+Put the `"alice": "sha256:..."` entries in a JSON object in `FASTFLIGHTS_CALLER_TOKENS`. Every request needs `Authorization: Bearer <token>`; anything else gets one identical 401. Each caller has a daily request allowance and the service has a total one; a search that would exceed either is refused with `RATE_LIMITED` before anything is spent. The counts live in memory and reset at 00:00 UTC and on every restart, so set a cap in your SearchApi account as the hard limit. `GET /health` answers 200 with no token (use `/health`, not `/healthz`: Cloud Run reserves paths ending in "z"). The `Dockerfile` builds a container that runs as a non-root user and takes everything from the environment; it was deployed to Google Cloud Run with one instance, a 300 second request timeout and the key and token hashes in Secret Manager.
+
 ### From source (development)
 
 ```bash
@@ -199,7 +215,13 @@ Start `orclaude` from the repository root with the virtual environment active, a
 
 | Env var                   | Default  | Description                                       |
 | ------------------------- | -------- | ------------------------------------------------- |
-| `SEARCHAPI_API_KEY` | Required | Server-only SearchApi credential; never commit or return it. Claude Code passes the launching shell's variables to the server, so `export` it before running `claude`. No other variables are implemented yet. |
+| `SEARCHAPI_API_KEY` | Required | Server-only SearchApi credential; never commit or return it. Claude Code passes the launching shell's variables to the server, so `export` it before running `claude`. |
+| `FASTFLIGHTS_CALLER_TOKENS` | Required with `--http` | JSON object `{"name": "sha256:<hash>"}`, one entry per caller (see Hosted server). |
+| `FASTFLIGHTS_CALLER_DAILY_REQUESTS` | 50 | `--http`: SearchApi requests one caller may use per UTC day. |
+| `FASTFLIGHTS_GLOBAL_DAILY_REQUESTS` | 200 | `--http`: SearchApi requests the whole service may use per UTC day. |
+| `FASTFLIGHTS_HOST` | `127.0.0.1` | `--http`: address to listen on. A platform sets `0.0.0.0`, which also needs `FASTFLIGHTS_ALLOWED_HOSTS`. |
+| `PORT` | 8000 | `--http`: port to listen on (Cloud Run sets it). |
+| `FASTFLIGHTS_ALLOWED_HOSTS` | none | `--http`: comma-separated public hostnames the server accepts in the `Host` header; localhost is always accepted. |
 
 ---
 
@@ -241,9 +263,8 @@ FastFlightsMCP/
 Week 9 follows the lab's commit sequence: working rules, approved plan, failing tests per tool, implementation per tool, then checks and findings. After verification, tag the submission `week09-submitted` and push the commits and tag. The team makes one Moodle submission.
 
 - [x] **v0.1** Core server, `search_flights` (one-way + round-trip), `search_airports` (Week 9; one-way verified live, round trips verified only against recorded responses). Published to PyPI as 0.1.0.
-- [ ] **v0.2** Caching, rate limiting, and provider-response handling with fixture-based tests
-- [ ] **v0.3** `find_cheapest_dates` and `search_multi_city` (`search_multi_city` complete-trip search is implemented; per-leg customization is not)
-- [ ] **v0.4** Price insights, streamable HTTP transport for remote hosting
+- [x] **v0.2** `search_multi_city`, `find_cheapest_dates`, `get_price_insight`, and a hosted deployment (bearer tokens, spend limits, container) that has run on Cloud Run.
+- [ ] **Next** Caching, a persistent spend ledger, per-leg customization for `search_multi_city`, children and infants.
 - [ ] **Later** Price-watch alerts, alternate airports, and baggage/fare-class details
 
 ---

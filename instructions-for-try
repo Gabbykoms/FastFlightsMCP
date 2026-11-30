@@ -1,34 +1,41 @@
-Try fastflights-mcp — an MCP server that lets an AI assistant search Google Flights, using flight data from SearchApi. It's an alpha release.
+Try fastflights-mcp — an MCP server that lets an AI assistant search Google Flights, using flight data from SearchApi. It's an alpha release. Search only: it never books anything.
 
-You need
+Two ways to use it
 
-uv, a Python tool runner. Install it with brew install uv, or see https://docs.astral.sh/uv/ for other systems. It fetches a suitable Python if you don't have one.
-A SearchApi key from https://www.searchapi.io. Searches are billed to your SearchApi account: about one request for a one-way search, and up to ten for a multi-city one. Keep the key to yourself.
-An MCP host, such as Claude Code or Claude Desktop.
-Claude Code
+A. The hosted server (no key, nothing to install)
+Gabriel gives you a URL and a personal token. You need an MCP host such as Claude Code.
 
-
-export SEARCHAPI_API_KEY=your-key
-claude mcp add fastflights -- uvx fastflights-mcp
+claude mcp add --transport http fastflights URL/mcp --header "Authorization: Bearer YOUR_TOKEN"
 claude
-Type /mcp and check that fastflights is connected with three tools.
+Type /mcp and check that fastflights is connected with five tools.
+
+Replace URL and YOUR_TOKEN with what Gabriel sent. Keep the token private: searches are paid for by the project and limited per person per day. If you see RATE_LIMITED, you have used your share for today; it resets at midnight UTC.
+
+B. Run it yourself, with your own SearchApi key
+You need uv, a Python tool runner (brew install uv, or see https://docs.astral.sh/uv/), and a SearchApi key from https://www.searchapi.io. Searches are billed to your SearchApi account: about one request for a one-way search, and up to ten for a multi-city one. Keep the key to yourself.
+
+Claude Code:
+export SEARCHAPI_API_KEY=your-key
+claude mcp add fastflights -- uvx fastflights-mcp@latest
+claude
+Type /mcp and check that fastflights is connected with five tools.
 
 Claude Desktop: add this to claude_desktop_config.json and restart:
-
-
 {"mcpServers": {"fastflights": {
-  "command": "uvx", "args": ["fastflights-mcp"],
+  "command": "uvx", "args": ["fastflights-mcp@latest"],
   "env": {"SEARCHAPI_API_KEY": "your-key"}}}}
+
 Try asking
 
 "Find the cheapest one-way economy flight from New York to Lisbon on a date a few weeks ahead, for 1 adult."
+"Which days in late January are cheapest to fly New York to Lisbon, one way?"
 "Plan New York → London → Paris → New York, economy, 1 adult, on three dates in order." A multi-city search can take one to two minutes, so give it time.
+
 Good to know
 
 Adults only for now: searches with children or infants are rejected.
 Use future dates.
 Results say when a search stopped early and may have missed better options.
 Prices are per person for the whole trip. It never books anything, and fares change, so confirm on the booking link.
-If the key is missing, search_flights and search_multi_city say so clearly. search_airports gives a vaguer "retry shortly" message; that is a known issue.
+Times are local to each airport, with the offset shown.
 Feedback or problems: https://github.com/Gabbykoms/FastFlightsMCP/issues. Package page: https://pypi.org/project/fastflights-mcp/
-
