@@ -86,7 +86,9 @@ class FakeCloud:
     def __call__(self, args, stdin=None):
         self.calls.append((list(args), stdin))
         if " ".join(args[:3]) in self.fail:
-            return 1, "", "ERROR: simulated failure"
+            # A failing read still hands back what it had: it must not be trusted.
+            return 1, (self.secret if args[:2] == ["secrets", "versions"] and "access" in args else ""), \
+                "ERROR: simulated failure"
         if args[:4] == ["secrets", "versions", "access", "latest"]:
             return 0, self.secret, ""
         if args[:3] == ["secrets", "versions", "add"]:
@@ -240,7 +242,7 @@ def test_the_question_names_the_caller_and_the_new_total(script, current):
     assert "nadia" in result.asked[0] and "3" in result.asked[0]
 
 
-@pytest.mark.parametrize("reply", ["y", "Y", "yes", "YES", "Yes"])
+@pytest.mark.parametrize("reply", ["y", "Y", "yes", "YES", "Yes", " y ", "yes "])
 def test_these_replies_go_ahead(script, current, reply):
     assert run(script, FakeCloud(current), "add", "nadia", answers=(reply,)).code == 0
 
