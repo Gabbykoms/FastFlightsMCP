@@ -777,6 +777,25 @@ alert.
   reconfigured here. `server.py` imports `starlette` directly; it is now listed as a dependency
   (approved by Gabriel), like `uvicorn`.
 
+### Stage 4b: find_cheapest_dates against the real calendar engine (2026-11-29)
+
+- Why: Patrick's tool (#35) had only ever run against fake responses. Plan: `deployment-plan.md` (kept
+  local), Stage 4b.
+- Live check, 3 billed requests (about $0.012, an estimate), run through the in-memory client with the real
+  key, which was not printed (the saved raw responses were checked for it first). All three returned HTTP
+  200:
+  1. One-way JFK/EWR/LGA to LIS, departing 2027-01-18 to 2027-01-24, 1 adult: 7 calendar entries, lowest
+     $270 per person.
+  2. Round trip, departing 2027-01-18 to 2027-01-20, returning 2027-01-25 to 2027-01-27, `nights=7`: 9 date
+     pairs returned, the stay filter kept the 3 that are exactly 7 nights, lowest $555 per person.
+  3. The first search with 2 adults: upstream total $539, reported as $269.50 per person.
+- What this confirms: the response has the keys `calendar`, `search_metadata` and `search_parameters`;
+  entries use `departure`, `return` and `price`; the calendar `price` is the party total, so dividing by
+  adults gives the per-person price (the open question for this engine).
+- **Not verified:** prices were flat across each window ($270 every day, $555 for every pair), so sorting and
+  the tie behavior were not exercised on real data; no day without flights and no upstream error appeared,
+  so `no_flights` and the error paths are still covered only by fakes. One route and one month were tried.
+
 ### Stage 5: container image (2026-11-30)
 
 - Why: the hosted server runs in a container. Plan: `deployment-plan.md` (kept local), Stage 5.
