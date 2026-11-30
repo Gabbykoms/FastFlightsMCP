@@ -648,6 +648,16 @@ alert.
 - **Not verified:** a Claude Code session using the published package (the repository's `.mcp.json` runs the source copy, so such a session must start outside the repo); `search_multi_city` through the published package; any system other than macOS; behavior of future releases (a published version can never be changed).
 - **Known issue for 0.1.1:** without a key, `search_airports` says "Retry shortly, or check the server's SearchApi configuration" instead of a `CONFIGURATION_ERROR` like the other tools. Gabriel decided to fix it in the next release.
 
+### PyPI package `fastflights-mcp` 0.2.0 (2026-11-30)
+
+- **Decisions (Gabriel):** release after the hosted server was proven in staging, not before (the container is built from source, so it did not need a published package); Gabriel ran every upload himself with his own tokens. 0.2.0 adds `find_cheapest_dates` and `get_price_insight` (Patrick, #35), the hosted mode (`--http`, bearer tokens, spend limits, `/health`; #37 to #47) and the missing-key message fix for `search_airports`, and lists `uvicorn` and `starlette` as dependencies. `search_multi_city` was already in 0.1.0.
+- **Build:** `uv build --wheel` from a clean `git archive` of `main` at `225b209` (#48: version and docs). The wheel holds the 14 files of `src/fastflights_mcp/` plus its metadata and no tests, docs, Dockerfile or plans. `twine check` passed. A scan of the wheel for keys, tokens and token hashes found nothing.
+- **Rehearsal:** the same file went to TestPyPI as `0.2.0` first. The first attempt was refused with HTTP 403 (a rejected upload token; nothing was published) and succeeded with a new TestPyPI token. The file downloaded from TestPyPI had the same SHA-256 as the one built. Installed into clean Python 3.11.16 and 3.12.16 environments (dependencies from real PyPI): 5 tools; `fastflights-mcp --http` with fake credentials returned 200 on `/health`, 401 without a token and 5 tools with a valid one.
+- **Release:** `0.2.0`, `fastflights_mcp-0.2.0-py3-none-any.whl`, 40,956 bytes, SHA-256 `47425b655037e404594f25f9aca124ae285579e8b30804e71dd5d8b1376ce145`, uploaded 2026-11-30. PyPI's JSON shows the same digest and Python 3.11 or newer; the file downloaded from PyPI has the same digest too. Tag `v0.2.0` (annotated) on `225b209`; a GitHub Release is published from it with no attached files.
+- **Clean-install check:** `uvx --no-cache --python 3.11 fastflights-mcp@0.2.0 --help` from PyPI, outside the repo, installed 34 packages and started.
+- **Fixed since 0.1.0:** the "known issue for 0.1.1" above (`search_airports` without a key now says `CONFIGURATION_ERROR: SEARCHAPI_API_KEY is not set on the server`, with the gateway change in #37).
+- **Not verified:** `get_price_insight` against the real service (it has only run against recorded responses; the GitHub Release says so); a real search through the published 0.2.0 package (the hosted Cloud Run service ran the same code built from source, and `find_cheapest_dates` was checked live in Stage 4b); any system other than macOS; behavior of future releases (a published version can never be changed).
+
 ## Hosting
 
 ### Stage 1: one SearchApi gateway (2026-11-29)
@@ -766,6 +776,25 @@ alert.
   as the tests assume (Host header, port variable) is checked in Stage 7. Uvicorn's own access log is not
   reconfigured here. `server.py` imports `starlette` directly; it is now listed as a dependency
   (approved by Gabriel), like `uvicorn`.
+
+### Stage 4b: find_cheapest_dates against the real calendar engine (2026-11-29)
+
+- Why: Patrick's tool (#35) had only ever run against fake responses. Plan: `deployment-plan.md` (kept
+  local), Stage 4b.
+- Live check, 3 billed requests (about $0.012, an estimate), run through the in-memory client with the real
+  key, which was not printed (the saved raw responses were checked for it first). All three returned HTTP
+  200:
+  1. One-way JFK/EWR/LGA to LIS, departing 2027-01-18 to 2027-01-24, 1 adult: 7 calendar entries, lowest
+     $270 per person.
+  2. Round trip, departing 2027-01-18 to 2027-01-20, returning 2027-01-25 to 2027-01-27, `nights=7`: 9 date
+     pairs returned, the stay filter kept the 3 that are exactly 7 nights, lowest $555 per person.
+  3. The first search with 2 adults: upstream total $539, reported as $269.50 per person.
+- What this confirms: the response has the keys `calendar`, `search_metadata` and `search_parameters`;
+  entries use `departure`, `return` and `price`; the calendar `price` is the party total, so dividing by
+  adults gives the per-person price (the open question for this engine).
+- **Not verified:** prices were flat across each window ($270 every day, $555 for every pair), so sorting and
+  the tie behavior were not exercised on real data; no day without flights and no upstream error appeared,
+  so `no_flights` and the error paths are still covered only by fakes. One route and one month were tried.
 
 ### Stage 5: container image (2026-11-30)
 
