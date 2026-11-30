@@ -515,7 +515,7 @@ timeout and bounded retries; exact values remain an implementation-plan decision
 | `starlette` | `/health` route (`Request`, `JSONResponse`) in `server.py`. Approved by Gabriel. Already installed through `mcp`, whose HTTP app is built on it; listed directly because project code imports it. |
 | `pydantic` | Typed request/result validation and schema field constraints; explicit dependency because project code uses it directly. |
 | Redis client (conditional on backend decision) | Install only if Redis is selected for final-release shared caching. In-memory cache is the alternative; neither Redis nor a cache service is required for Week 9 or offline CI. |
-| OpenRouter SDK (package/version pending) | Agent-loop intent requires non-streaming model calls through OpenRouter. |
+| `openrouter` | Agent-loop intent requires non-streaming model calls through OpenRouter; `agent.py` uses it directly to call `minimax/minimax-m3` and `anthropic/claude-haiku-4.5`. Imported by name in `agent.py`; no other module uses it. |
 
 ## 8. Cost estimate
 

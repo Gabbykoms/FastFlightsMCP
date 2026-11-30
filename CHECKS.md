@@ -834,3 +834,35 @@ alert.
   any other path return 401 `{"error":"unauthorized"}`; a valid token lists all five tools, which also shows
   that the Host allow-list accepts the service's own hostname.
 - **Not verified:** `/health` on the real service until it is redeployed from this change.
+
+## Week 10: the agent (2026-11-30)
+
+`agent.py` against the hosted server (`--server https://fastflights-605433677774.us-east1.run.app/mcp`, bearer token from `FASTFLIGHTS_TOKEN`). Task: "Find the cheapest one-way economy flight from New York to Lisbon on 2026-12-21, 1 adult." Step cap 8, cost cap $0.05, context budget 12000 characters.
+
+| Model | stopped_by | Steps | Cost | Right? |
+|---|---|---|---|---|
+| minimax/minimax-m3 | answer | 3 | $0.002987 | Yes: DL 272 JFK→LIS nonstop, $595 |
+| minimax/minimax-m3 | answer | 3 | $0.001540 | Yes: same flight and price |
+| anthropic/claude-haiku-4.5 | answer | 3 | $0.019086 | Yes: same flight and price |
+| anthropic/claude-haiku-4.5 | answer | 3 | $0.019082 | Yes: same flight and price |
+| minimax/minimax-m3, `--max-steps 1` | steps | 1 | $0.000313 | n/a: step cap tripped on purpose |
+| minimax/minimax-m3, `--max-cost 0.0001` | cost | 1 | $0.000291 | n/a: cost cap tripped on purpose |
+
+Full trace (run 1, stderr):
+
+```text
+step=1  tool='search_airports'  arguments='{"query":"New York"}'  result='{"matches": [{"iata": "JFK", "name": "John F. Kennedy International Airport", "city ...'
+step=1  tool='search_airports'  arguments='{"query":"Lisbon"}'  result='{"matches": [{"iata": "LIS", "name": "Lisbon Airport", "city": "Lisbon", "cou ...'
+step=2  tool='search_flights'  arguments='{"origin":["JFK","LGA","EWR"],"destination":["LIS"],"depart_date":"2026-12-21","cabin":"economy","adults":1}'  result='{"query": {"origin": ["JFK", "LGA", "EWR"], "destination": ["LIS"] ...'
+stopped_by=answer  steps=3  cost=$0.002987  [minimax/minimax-m3]
+```
+
+### Findings
+
+- **Two hosts.** Claude Code asks a person to approve each tool call and can ask follow-up questions, so it suits an interactive user. Our loop runs unattended: the task prompt must contain every detail, and the program stops it with the caps and reports cost per run. Both used the same server and called the same tools in the same order: airports for both cities, then one `search_flights` with all three New York airports.
+- **Our two decisions.** Neither triggered. The context budget did not compact because a one-way result fits under 12000 characters; we keep it for `search_multi_city`, whose results are much larger. The repeat rule did not fire because no tool failed; we keep it because every retried failure would be another billed SearchApi search.
+- **Cost cap overshoot, as planned.** With a $0.0001 cap the run ended at $0.000291: the cap is checked before each call, so one call can pass it, exactly as the plan says.
+- **Model choice.** Both models got the same correct answer in 3 steps; Haiku cost about 12× more per run (≈$0.019 vs ≈$0.002). We keep `minimax/minimax-m3` as the default.
+- **Hosted access.** A token pasted with extra characters got a 401 with no detail, by design (one identical 401 for every bad token). The health check and a length check found it.
+- **Windows.** The network guard in the server's existing tests blocks the loopback socket pair that asyncio opens on Windows, so those suites fail on Windows only. The agent tests allow loopback and pass.
+- **What the model controls:** which tools to call, with what arguments, and when to answer. **What the program controls:** whether another step happens at all: the step cap, the cost cap, the repeat rule and the context budget.

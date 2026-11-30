@@ -6,3 +6,4 @@ pydantic
 pytest
 airportsdata==20260905
 tzdata
+openrouter

@@ -362,6 +362,187 @@ What registering the server in Claude Code proves that the tests do not:
 - Answer 2 corrected by hand: the agent first suggested putting the key in the env block of .mcp.json, but that file is committed. The key comes from the launching shell; .mcp.json may only reference ${SEARCHAPI_API_KEY}.
 
 
+## Week 10: the agent
+
+### Status
+
+Pending approval. Tests for the agent and the loop implementation follow this
+plan, in that order, on a branch separate from `feat/search-flights` and the
+other tool branches.
+
+### Files
+
+| File | Purpose |
+|---|---|
+| `agent.py` | Own loop, the second host. Discovers tools from `server.py` through MCP over stdio (or HTTP), enforces the step and cost caps, applies the two decisions below, prints a one-line step log to stderr, and returns the answer plus a `stopped_by` value. Uses the `openrouter` SDK non-streaming. Never imports tool functions; the server owns them. |
+| `tests/test_agent.py` | Offline no-key tests. A scripted `FakeLLM` returns canned replies on one side; `server.py` is connected in memory with `Client(mcp)` on the other. No network, no OpenRouter key, no subprocess. Tests are written before `agent.py` exists and committed in their failing state. |
+
+### Two decisions and why our task needs them
+
+Every team chooses two of the optional decisions in addition to the caps. We chose:
+
+**Context budget.** `search_flights` and `search_multi_city` return JSON
+envelopes with full `Itinerary` records, including `legs`, `segments`, and
+`recommendation_reasons` for up to five options. A `search_multi_city` result
+for a 6-leg trip is large even before the per-leg `segments` arrays. With our
+$0.05 cost cap, the loop can afford only a handful of model requests, so we
+cannot pay for a transcript that keeps those raw payloads in full after the
+recommendation has been extracted. When the conversation grows past the
+budget, the loop replaces everything after the task with bullet-point notes
+the model writes. The task line and the final recommendation text are never
+summarized.
+
+**Repeat rule.** The example loop returns a `ToolError` from a tool unchanged
+to the model. A model that retries the same call unchanged would burn another
+SearchApi search each time. The shared error categories in spec 3.1 include
+`RATE_LIMITED` and `UPSTREAM_TIMEOUT`, both of which the model might be tempted
+to retry unchanged. Our loop records each `(tool, raw_arguments)` pair that
+returned an error; the second time the loop sees the same pair, it ends the
+run with `stopped_by="repeat"` rather than issuing another billed search.
+
+We did **not** choose:
+
+- **Plan first.** Our task (`search_airports` → `search_flights` → answer) is a
+  short fixed order; the model can do it in two steps. Enforcing a plan would
+  cost a model call without changing behavior.
+- **Memory between runs.** The task is one-shot and is not improved by notes
+  from a prior run.
+- **Approval gate.** Spec section 5: every tool is read-only. There is no tool
+  that changes something, so the gate has nothing to gate. With nothing to
+  gate, the gate counts as not chosen.
+
+### Step cap and cost cap
+
+Both values come from `intent/agent-loop.md` (success criteria), adopted
+unchanged for Week 10:
+
+- **Step cap: 8.** One model request counts as one step, including a request
+  that returns the final answer. The intent chose 8 to fit the search-flights
+  workflow plus headroom for a failed attempt that the model recovers from.
+- **Cost cap: $0.05 USD per run.** Summed from OpenRouter's reported `usage`
+  (prompt + completion tokens × model price), checked before each billed call.
+  Either cap stops the loop.
+
+The caps are inherited, not re-derived: `intent/agent-loop.md` records them
+as project requirements. We do not change the values in Week 10.
+
+The cost cap is checked before each call, so one in-flight call can exceed
+the cap by its actual cost. That overshoot is acceptable: the cap is a soft
+safety net against runaway loops, not a hard spending contract. (See the
+example README: "The cost cap can be passed by one call.")
+
+### Models
+
+- Default: `minimax/minimax-m3` (provisional low-cost baseline).
+- Comparison: `anthropic/claude-haiku-4.5` (the stronger-candidate hypothesis).
+
+Both candidates are listed in spec section 2 and in `intent/agent-loop.md`. One
+model per run; no model switching mid-run. The eval that compares them is the
+Week-10 step-5 table in `CHECKS.md`, which is also the start of the billed
+eval for the Test milestone.
+
+### Task
+
+The Week-10 test task, run on both models:
+
+> "Find the cheapest one-way economy flight from New York to Lisbon on <a date 3 weeks from now>."
+
+The task is fixed in plain text; no interactive clarification. The loop resolves
+"New York" through `search_airports`, calls `search_flights` with the resulting
+`origin` AirportSet, the `destination` AirportSet from the Lisbon lookup, the
+requested date, `cabin="economy"`, and no return date.
+
+### Who
+
+| Member | Work |
+|---|---|
+| Nadia | `agent.py` and `tests/test_agent.py`. Owns the loop per the existing plan's ownership table; the Week-10 lab is her stage. |
+
+### Risks
+
+- **SearchApi billing on repeat.** A model that re-asks for the same failed
+  search would otherwise double the per-call cost. The repeat rule stops the
+  loop on the second identical failing call; tests cover the `(name, raw)`
+  pair matching.
+- **Cost-cap overshoot.** One in-flight call can exceed the cap by the cost
+  of that call. Acceptable because the cap is a safety net, not a hard
+  spending contract.
+- **Plan vs. trace drift.** The plan is input, not enforced. Tools the trace
+  used that the plan did not name are reported in `CHECKS.md` alongside the
+  Week-10 table (one row per run with `stopped_by`, `steps`, `cost`,
+  right/wrong).
+- **Tool discovery failure.** If the model does not call any tool, the system
+  prompt and per-tool docstrings must say when to call them. This is the same
+  prompt-discipline risk as Week 9 for the Claude Code host; the loop's system
+  prompt is the host-side mitigation.
+- **Stdout contamination.** Any `print` in `agent.py` that lands on the host's
+  protocol stream breaks the host. The example loop prints the step trace to
+  stderr and the final answer to stdout after the loop ends; we follow that.
+- **No approval gate to defend against planted memory.** With no memory
+  decision, `memory.json` is not used by the agent; the gate is not exercised.
+  `.gitignore` covers `memory.json` and any pending file even though neither is
+  currently produced, per the working rule.
+- **Per-run cost may differ by model.** A successful task on `claude-haiku-4.5`
+  may cost more or less than the same task on `minimax/minimax-m3`. Record
+  actual per-run cost in the eval table before deciding whether the cap is
+  per-model or shared.
+
+### Proof
+
+A run ends in one of four ways. Every way has a no-key test in
+`tests/test_agent.py`, written before `agent.py` exists. The script in each
+test says what the model "did"; the assertions say what the program did
+about it.
+
+| Way it ended | Who ended it | No-key test that covers it |
+|---|---|---|
+| `answer` — model emits a final assistant message with no tool calls. | Model. | **Baseline**: scripted LLM returns one tool call, the loop dispatches it through `Client(mcp)` to a fake `search_flights`, then returns a final assistant message with no tool calls. Assert `stopped_by == "answer"` and that the tool was actually dispatched once. |
+| `steps` — the step cap is reached before the model answers. | Program. | **Step cap**: scripted LLM always emits a tool call (never a final answer); the loop is started with `--max-steps 1`. After step 1 the loop returns. Assert `stopped_by == "steps"`, `steps == 1`, and that no second model call was billed. |
+| `cost` — the cost cap is reached before the model answers. | Program. | **Cost cap**: scripted LLM has its billed `cost` set above the remaining allowance; assert `stopped_by == "cost"`, that the cost check ran before the call, and that the overshoot is at most one call's cost. |
+| `repeat` — the same `(tool, raw_arguments)` pair failed twice. | Program. | **Repeat rule**: scripted LLM emits the same `search_flights` call twice; the fake `search_flights` returns `is_error=True`. Assert `stopped_by == "repeat"` after the second identical pair, and assert the fake was called exactly once. |
+
+Plus one test per decision, beyond the four endings:
+
+| Decision | No-key test that covers it |
+|---|---|
+| Context budget | **Context budget compaction**: scripted LLM keeps the conversation past the budget character threshold; assert the loop calls `compact` once, the post-task messages are replaced by notes, and the task line itself is preserved. |
+| Repeat rule | (the `repeat` row above covers the ending; this additional test asserts the recorded `(name, raw)` pair is the search-flights arguments the script emitted, not just any repeat.) |
+
+Total: **at least six no-key tests**. All run with a scripted `FakeLLM` and
+the real `server.py` connected through `Client(mcp)`, no key, no network, no
+subprocess. Following `examples/agent-loop/tests/test_agent.py`. Committed in
+their failing state with the message `Agent: tests, failing`, before
+`agent.py` exists.
+
+### Questions addressed during plan review
+
+1. **For each way a run can end, who decided it ended: the model or the
+   program?** `answer` is the only ending the model decides. `steps`, `cost`,
+   and `repeat` are program decisions, checked at the top of the step loop and
+   after each tool dispatch. Tests assert `stopped_by` for each.
+2. **Our cost cap is checked before each call. By how much can one run exceed
+   it, and is that acceptable?** By at most the cost of one in-flight call.
+   Acceptable because the cap is a soft safety net against runaway loops, not
+   a hard spending contract. Per spec section 6, "Refuse further calls if a
+   safe bound cannot be established" is not yet reached by one overshoot; the
+   eval records actual run cost for each model.
+3. **The model writes a plan and then does something else. What does our
+   program do about that?** We do not enable the plan-first decision in Week
+   10. If we did (not now), the program would keep the plan in view and report
+   any tool the trace used that the plan did not name, mirroring the example
+   README. No enforcement; the model is told to "carry out the plan" and may
+   diverge, at which point the trace diverges too.
+4. **What would have to be in a tool result, or in memory.json, for the
+   agent to call our side-effect tool when the user never asked for it?
+   What stops it?** There is no side-effect tool in our server (spec section
+   5: every tool is read-only), and we did not enable the memory decision.
+   There is no `GATED` set for the agent to enforce. The Week-10 working rule
+   in `CLAUDE.md` says: "A tool that changes something runs only after a
+   person approves it in the host. With nobody to ask, it is denied." We keep
+   that rule for any future tool; for Week 10 the gate has no tools to gate.
+
+**Approved by:** Nadia Boudhaim Maguire, 2026-11-30. Posted to Gabriel and Patrick for review before code.
+
 ## Completion and approval
 
 Completion requires every deliverable above to have recorded verification,
