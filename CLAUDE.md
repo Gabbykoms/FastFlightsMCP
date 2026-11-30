@@ -14,6 +14,14 @@
   routine implementation within already agreed decisions.
 - Week 9: the MCP server is server.py, built with the mcp SDK version 2
   (MCPServer from mcp.server; not FastMCP). Stages assigned: plan, tests.
+- Week 10: agent.py is our own loop and the second host for server.py. No
+  agent framework. It discovers the tools from the server; it does not
+  import them.
+- The loop always has a step cap and a cost cap. Every way a run can end
+  has a no-key test with a scripted model, written before the code.
+- A tool that changes something runs only after a person approves it in the
+  host. With nobody to ask, it is denied.
+- memory.json and any pending file are in .gitignore.
 - Tests for a tool are written before the tool's code, and go through the
   protocol with an in-memory Client, with no model and no network.
 - Nothing is printed to stdout: the host reads it as protocol. Use logging.
