@@ -9,6 +9,9 @@
 pending.jsonl
 outbox/
 
+# Agent memory: notes saved across runs (read by the model; never committed)
+memory.json
+
 # Python build and test artifacts
 __pycache__/
 *.pyc
