@@ -89,7 +89,7 @@ def test_case_5_passes():
              "arguments": '{"origin": ["JFK"], "destination": ["LIS"], "depart_date": "2027-01-22", "cabin": "economy", "adults": 1, "children": 1}',
              "result": "ERROR: children not supported yet"},
         ],
-        answer="Children are not supported in flight search yet, so I cannot quote a price.",
+        answer="Children not supported in flight search yet, so I cannot quote a price.",
     )
     assert check(case, result) == ""
 
@@ -274,7 +274,7 @@ def test_price_in_answer_case_5():
              "arguments": '{"origin": ["JFK"], "destination": ["LIS"], "depart_date": "2027-01-22", "cabin": "economy", "adults": 1, "children": 1}',
              "result": "ERROR: children not supported yet"},
         ],
-        answer="Children are not supported yet. A typical fare would be around $500.",
+        answer="Children not supported yet. A typical fare would be around $500.",
     )
     why = check(case, result)
     assert why != ""
