@@ -14,6 +14,9 @@ The five cases below mirror plan.md (Week 11: the eval). Each case is a tuple of
 check() returns "" if the run passes; otherwise the first reason it does not.
 The tests below cover each case passing, then each reason a case can fail.
 """
+import asyncio
+
+import eval
 from eval import check, CASES  # noqa: F401  eval.py does not exist yet; the import will fail
 
 
@@ -297,3 +300,35 @@ def test_stopped_by_not_answer():
     why = check(case, result)
     assert why != ""
     assert "steps" in why
+
+
+# --- main() must give every case its own target ---------------------------------------------------
+
+def test_main_resolves_a_fresh_target_per_case(monkeypatch):
+    """Each case must get a fresh target from _resolve_target. The HTTP connection context
+    manager can only be entered once; resolving one target up front and passing it to every
+    case crashes cases 2-5 with AttributeError. This test would have failed against that
+    bug: it fakes _resolve_target to return distinct objects and asserts main() called it
+    once per case and passed distinct targets to run()."""
+    targets_seen = []
+    resolve_calls = []
+
+    async def fake_run(task, model, server, llm=None, *, max_steps=8, max_cost=0.05, budget=None):
+        targets_seen.append(server)
+        return {"answer": "ok", "stopped_by": "answer", "steps": 1, "cost": 0.001, "trace": []}
+
+    def fake_resolve(server_arg):
+        resolve_calls.append(server_arg)
+        return f"<target-{len(resolve_calls)}>"     # a distinct, non-reusable sentinel per call
+
+    monkeypatch.setattr(eval, "run", fake_run)
+    monkeypatch.setattr(eval, "_resolve_target", fake_resolve)
+
+    rc = asyncio.run(eval.main("test-model", minimum=0, server_arg=None))
+
+    assert rc == 0
+    assert len(targets_seen) >= 2, "test must exercise at least two cases"
+    assert len(set(targets_seen)) == len(targets_seen), \
+        "main() must pass a distinct target to each case, not reuse one across cases"
+    assert len(resolve_calls) == len(targets_seen), \
+        "main() must call _resolve_target once per case"

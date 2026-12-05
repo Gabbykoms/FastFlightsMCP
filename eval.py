@@ -68,9 +68,10 @@ def check(case, r) -> str:
     return ""
 
 
-async def main(model: str, minimum: int, server) -> int:
+async def main(model: str, minimum: int, server_arg) -> int:
     rows, passed, cost = [], 0, 0.0
     for case in CASES:
+        server = _resolve_target(server_arg)                          # fresh target per case; an HTTP context manager can only be entered once
         try:
             r = await run(case[1], model, server, max_cost=0.01)      # one-cent cap per case
             why = check(case, r)
@@ -97,5 +98,4 @@ if __name__ == "__main__":
                    help="Path to server.py (default: ./server.py over stdio) or an HTTP URL "
                         "like http://localhost:8000/mcp.")
     a = p.parse_args()
-    target = _resolve_target(a.server)
-    sys.exit(asyncio.run(main(a.model, a.min, target)))
+    sys.exit(asyncio.run(main(a.model, a.min, a.server)))
