@@ -100,8 +100,12 @@ def _resolve_target(server_arg: str | None):
         headers = _bearer_headers(token)
         # `streamable_http_client` accepts a pre-configured httpx.AsyncClient as the only way
         # to inject auth headers; the default client it builds internally cannot be told.
+        # The timeout covers two costs we measured against the hosted server: a cold start
+        # (connect) and a slow multi-city call (read). MULTI_CITY_DEADLINE_SECONDS on the
+        # server is 120 s; 150 s gives headroom over the deadline without an indefinite wait.
         if headers:
-            http_client = httpx.AsyncClient(headers=headers, follow_redirects=False)
+            http_client = httpx.AsyncClient(headers=headers, follow_redirects=False,
+                                            timeout=httpx.Timeout(30.0, read=150.0))
             return streamable_http_client(server_arg, http_client=http_client)
         return streamable_http_client(server_arg)
     path = pathlib.Path(server_arg) if server_arg else HERE / "server.py"
