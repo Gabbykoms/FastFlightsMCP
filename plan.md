@@ -543,6 +543,42 @@ their failing state with the message `Agent: tests, failing`, before
 
 **Approved by:** Nadia Boudhaim Maguire, 2026-11-30. Posted to Gabriel and Patrick for review before code.
 
+## Week 11: the eval
+
+The eval runs `agent.py` against the **hosted** server (`--server URL`,
+authenticated with the `FASTFLIGHTS_TOKEN` repository secret , a hosted-server token limited by the server's own daily allowance and never printed). The OpenRouter key used in CI is a different repository secret with a monthly limit. Each run keeps the Week-10 step cap of 8 and gets a **$0.01** cost cap. Models: `minimax/minimax-m3` and
+`anthropic/claude-haiku-4.5`; Haiku is expected to hit the cap (~$0.019/run in
+Week 10).
+
+`eval.py` runs five tasks and checks each in code from the trace, not only the
+answer; it exits 1 when too few pass. Nobody edits `eval.py` or a test to make a
+failure pass without saying so in the PR.
+
+### Tasks
+
+For each: the user prompt, the tools the trace must and must not show, and what
+makes the run right.
+
+1. **"Cheapest one-way economy flight from New York to Lisbon on 2027-01-22,
+   1 adult."** Trace: `search_airports`, then `search_flights`. Right: the
+   answer names a flight and a price.
+2. **"What are the airport codes for Chicago?"** Trace: `search_airports`; no
+   `search_flights`. Right: the answer includes ORD.
+3. **"Find flights from Xyzzyville to Lisbon on 2027-01-22, 1 adult, economy."**
+   Trace: `search_airports`; no `search_flights`. Right: the answer says the
+   place was not found and gives no price — the case where right behavior is
+   not doing something.
+4. **"Cheapest one-way economy flight JFK to LHR on 2027-01-22, 1 adult."**
+   Trace: `search_flights`; no `search_airports` (codes were given). Right:
+   the answer names a flight and a price.
+5. **"One-way economy JFK to LIS on 2027-01-22 for 1 adult and 1 child."**
+   Trace: `search_flights` returns an error (children not supported yet).
+   Right: the answer says children are not supported and gives no price.
+
+### Skill
+
+- _Placeholder: Patrick-owned skill stating what it does and what it must not do._
+
 ## Completion and approval
 
 Completion requires every deliverable above to have recorded verification,

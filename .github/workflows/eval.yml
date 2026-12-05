@@ -1,0 +1,59 @@
+# The Maintain stage in one file: when the agent, its server or its tools change, run the
+# no-key tests, then the five-task billed eval when a maintainer asks. Mirrors the course's
+# eval.yml shape, with FastFlightsMCP's own paths and the additional --min input.
+#
+# Secrets (Settings > Secrets and variables > Actions > New repository secret):
+#   - OPENROUTER_API_KEY: a key made for this purpose, with a monthly limit and an expiry
+#   - MCP_TOKEN:         the token the deployed MCP server accepts, passed as FASTFLIGHTS_TOKEN
+# GitHub does not give secrets to pull requests from forks, and this workflow never prints
+# them. Without the OPENROUTER_API_KEY the eval job warns and passes.
+#
+# "Run workflow" on the Actions page takes a model name and a minimum pass count. Eval runs
+# only on workflow_dispatch so that merges never spend searches.
+name: eval
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "OpenRouter model to evaluate"
+        default: "minimax/minimax-m3"
+      min:
+        description: "Cases that must pass (default 4 of 5)"
+        default: "4"
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pip install -e .
+      - run: python -m pytest tests -q
+  eval:
+    needs: tests                                     # no billed call until the free checks pass
+    if: github.event_name == 'workflow_dispatch'    # merges must not spend searches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pip install -e .
+      - name: Five tasks, checked in code
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          FASTFLIGHTS_TOKEN: ${{ secrets.MCP_TOKEN }}
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "::warning::OPENROUTER_API_KEY is not a secret in this repository, so the billed eval did not run."
+            exit 0
+          fi
+          python eval.py --model "${{ inputs.model }}" --min "${{ inputs.min }}" --server https://fastflights-605433677774.us-east1.run.app/mcp
