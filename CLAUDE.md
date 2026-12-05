@@ -21,6 +21,14 @@
   has a no-key test with a scripted model, written before the code.
 - A tool that changes something runs only after a person approves it in the
   host. With nobody to ask, it is denied.
+- Week 11: eval.py runs five tasks through agent.py and checks each one in
+  code, reading the trace and not only the answer. It exits 1 when too few
+  pass.
+- Nobody, person or agent, edits eval.py or a test to make a failure pass
+  without saying so in the pull request.
+- The key in GitHub Actions is a separate key with a monthly limit. It is a
+  repository secret and is never printed.
+- A skill says what it must not do as well as what it does.
 - memory.json and any pending file are in .gitignore.
 - Tests for a tool are written before the tool's code, and go through the
   protocol with an in-memory Client, with no model and no network.
