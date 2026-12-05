@@ -866,3 +866,50 @@ stopped_by=answer  steps=3  cost=$0.002987  [minimax/minimax-m3]
 - **Hosted access.** A token pasted with extra characters got a 401 with no detail, by design (one identical 401 for every bad token). The health check and a length check found it.
 - **Windows.** The network guard in the server's existing tests blocks the loopback socket pair that asyncio opens on Windows, so those suites fail on Windows only. The agent tests allow loopback and pass.
 - **What the model controls:** which tools to call, with what arguments, and when to answer. **What the program controls:** whether another step happens at all: the step cap, the cost cap, the repeat rule and the context budget.
+
+
+## Week 11: the eval
+
+`eval.py` runs the five tasks from `plan.md` ("Week 11: the eval") through `agent.py` against the hosted server, with the step cap of 8 and a $0.01 cost cap per run, and checks each run in code from the trace and the answer. It exits 1 when fewer than `--min` pass (default 4).
+
+### Final runs (2026-12-05)
+
+minimax/minimax-m3: 4 of 5 passed, $0.007384. Meets --min 4.
+
+| Case | Result | stopped_by | Steps | Cost | Why |
+|---|---|---|---|---|---|
+| cheapest-jfk-lis | PASS | answer | 3 | $0.004672 | |
+| chicago-codes | PASS | answer | 2 | $0.000562 | |
+| no-place | FAIL | answer | 1 | $0.000355 | never called search_airports |
+| cheapest-jfk-lhr | PASS | answer | 2 | $0.001445 | |
+| child | PASS | answer | 1 | $0.000350 | |
+
+anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
+
+| Case | Result | stopped_by | Steps | Cost | Why |
+|---|---|---|---|---|---|
+| cheapest-jfk-lis | FAIL | cost | 2 | $0.010495 | stopped by cost |
+| chicago-codes | PASS | answer | 2 | $0.009472 | |
+| no-place | FAIL | answer | 2 | $0.009995 | search_airports returned an error instead of an empty result |
+| cheapest-jfk-lhr | FAIL | crash | 0 | $0.000000 | connection to the hosted server failed before the run started |
+| child | PASS | answer | 2 | $0.009988 | |
+
+### Who was at fault, for every FAIL
+
+- **minimax, no-place: the model.** It answered in one step without calling `search_airports`, so its "not found" was a guess, not a tool result. In the run before, the same model on the same task did call the tool: the same task does not always produce the same trace.
+- **Haiku, cheapest-jfk-lis: neither; the cap worked.** Haiku costs about a cent per step, so a 3-step task passes the $0.01 cap, as `plan.md` predicted.
+- **Haiku, no-place: the tool.** `search_airports` returned "Upstream airport lookup failed. Retry shortly" for an unknown place. The airport intent says no match is a normal result with an empty list. The model behaved well: it did not search flights and asked the user to confirm the city. Added to issue #19.
+- **Haiku, cheapest-jfk-lhr: none of the three.** The connection to the hosted server failed before the run started. No `RATE_LIMITED` appears in either trace, so it was not the daily allowance.
+
+### Changes to the eval, disclosed
+
+- **A bug in `eval.py` itself (first billed run):** case 1 passed, then cases 2 to 5 crashed with 0 steps and $0, because one server connection was created once and reused, and it can only be opened once. Fixed with a fresh connection per case, plus a no-key test that would have caught it. Neither model, tool nor check: the eval program.
+- **Case 5 check (check was wrong):** it required an exact phrase, "children not supported", and a tool result starting with ERROR. It rejected this right answer from minimax: "Sorry — the flight search tool currently doesn't support children passengers; it can only search for adults." It now requires "child", a word for unsupported, and no price.
+- **Case 3 check (check was too strict, and now names the tool fault):** it required "not found" and rejected "I couldn't resolve "Xyzzyville" to any real airport". It now accepts several wordings, and fails with "search_airports returned an error instead of an empty result" when the tool errors.
+- **Tests edited:** the agent writing `eval.py` reworded two test answers to match the first case 5 check, and later changed one assertion's wording (`test_missing_children_case_5`). Both are stated in the commit messages and in the pull request, per the working rule.
+
+### Findings
+
+- **The eval found a real bug in our own tool** that the offline tests could not: `search_airports` fails on an unknown place instead of returning an empty list.
+- **minimax is the model to keep:** it passed 4 of 5 for under a cent in total; Haiku cost about 5 times more and still hit the cap.
+- **An agent-written harness needs its own test:** the connection bug made four of five cases look like model failures.
