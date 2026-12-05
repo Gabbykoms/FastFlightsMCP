@@ -47,6 +47,17 @@ CASES = [
 ]
 
 
+def _print_exception_group(e, indent=0):
+    """Walk an ExceptionGroup (or any BaseExceptionGroup) and print each sub-exception's type
+    and message to stderr, indented to show nesting. The CI log shows the real cause; nothing
+    about the request itself (headers, token, body) is included."""
+    prefix = "  " * indent
+    print(f"{prefix}{type(e).__name__}: {e}", file=sys.stderr)
+    if isinstance(e, BaseExceptionGroup):
+        for sub in e.exceptions:
+            _print_exception_group(sub, indent + 1)
+
+
 def check(case, r) -> str:
     """'' if the run passes; otherwise the first reason it does not."""
     _, _, must_call, must_not_call, must_say, must_not_say, result_starts, must_say_any = case
@@ -87,6 +98,9 @@ async def main(model: str, minimum: int, server_arg) -> int:
         try:
             r = await run(case[1], model, server, max_cost=0.01)      # one-cent cap per case
             why = check(case, r)
+        except BaseExceptionGroup as eg:                              # async/MCP code raises these; unwrap so the CI log shows the real cause
+            _print_exception_group(eg)
+            r, why = {"stopped_by": "crash", "steps": 0, "cost": 0.0}, f"{type(eg).__name__}: {eg}"
         except Exception as e:                                        # a run that crashes is a failed case, not a failed eval
             r, why = {"stopped_by": "crash", "steps": 0, "cost": 0.0}, f"{type(e).__name__}: {e}"
         passed += not why
