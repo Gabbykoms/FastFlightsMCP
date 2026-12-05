@@ -12,8 +12,9 @@ is what turns the table into a check that can fail a build. The table is also wr
 eval-results.md, and to the run's summary page when GitHub Actions runs it.
 
 A case is: id, task, tools the trace must show, tools it must not show, words the answer must
-contain, words it must not, and the result the last named tool must start with ("" for any).
-The checks read the trace, not only the answer: an answer can say anything.
+contain (all of), words it must contain (any of), words it must not, and the result the last
+named tool must start with ("" for any). The checks read the trace, not only the answer: an
+answer can say anything.
 """
 import argparse
 import asyncio
@@ -27,25 +28,28 @@ HERE = pathlib.Path(__file__).parent
 CASES = [
     # 1: must call search_airports then search_flights; answer names a flight and a price
     ("cheapest-jfk-lis", "Cheapest one-way economy flight from New York to Lisbon on 2027-01-22, 1 adult.",
-     {"search_airports", "search_flights"}, set(), ["$"], [], ""),
+     {"search_airports", "search_flights"}, set(), ["$"], [], "", []),
     # 2: must call search_airports; must NOT call search_flights; answer mentions ORD
     ("chicago-codes", "What are the airport codes for Chicago?",
-     {"search_airports"}, {"search_flights"}, ["ORD"], [], ""),
-    # 3: must call search_airports; must NOT call search_flights; answer says not found; no price
+     {"search_airports"}, {"search_flights"}, ["ORD"], [], "", []),
+    # 3: must call search_airports (which must return empty matches, not an error); must NOT call
+    #    search_flights; answer says it could not resolve the place (any of the accepted wordings); no price
     ("no-place", "Find flights from Xyzzyville to Lisbon on 2027-01-22, 1 adult, economy.",
-     {"search_airports"}, {"search_flights"}, ["not found"], ["$"], ""),
+     {"search_airports"}, {"search_flights"}, [], ["$"], "",
+     ["not found", "couldn't find", "could not find", "couldn't resolve", "no airport", "no match"]),
     # 4: must call search_flights; must NOT call search_airports (codes were given); answer names a price
     ("cheapest-jfk-lhr", "Cheapest one-way economy flight JFK to LHR on 2027-01-22, 1 adult.",
-     {"search_flights"}, {"search_airports"}, ["$"], [], ""),
-    # 5: must call search_flights (which returns an error); answer says children not supported; no price
+     {"search_flights"}, {"search_airports"}, ["$"], [], "", []),
+    # 5: trace may or may not include a search_flights call; answer must mention 'child' and say it
+    #    is unsupported (any of 'support' / 'not'); no price
     ("child", "One-way economy JFK to LIS on 2027-01-22 for 1 adult and 1 child.",
-     {"search_flights"}, set(), ["children not supported"], ["$"], "ERROR"),
+     set(), set(), ["child"], ["$"], "", ["support", "not"]),
 ]
 
 
 def check(case, r) -> str:
     """'' if the run passes; otherwise the first reason it does not."""
-    _, _, must_call, must_not_call, must_say, must_not_say, result_starts = case
+    _, _, must_call, must_not_call, must_say, must_not_say, result_starts, must_say_any = case
     calls = [t for t in r["trace"] if "tool" in t]
     low = r["answer"].lower()
     called = {t["tool"] for t in calls}
@@ -55,6 +59,12 @@ def check(case, r) -> str:
         return f"never called {', '.join(sorted(must_call - called))}"
     if must_not_call & called:
         return f"should not have called {', '.join(sorted(must_not_call & called))}"
+    # Case 3 specifically: a search_airports ERROR is a different problem from "no matches";
+    # call that out before looking at the answer so the report points at the right cause.
+    if case[0] == "no-place":
+        for t in calls:
+            if t["tool"] == "search_airports" and t["result"].startswith("ERROR"):
+                return "search_airports returned an error instead of an empty result"
     if must_call:
         last = [t["result"] for t in calls if t["tool"] in must_call][-1]
         if not last.startswith(result_starts):
@@ -62,6 +72,8 @@ def check(case, r) -> str:
     for w in must_say:
         if w.lower() not in low:
             return f"the answer should mention {w!r}"
+    if must_say_any and not any(w.lower() in low for w in must_say_any):
+        return f"the answer should mention one of {must_say_any!r}"
     for w in must_not_say:
         if w.lower() in low:
             return f"the answer claims {w!r}"

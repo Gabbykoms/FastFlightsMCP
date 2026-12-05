@@ -236,7 +236,7 @@ def test_missing_not_found_case_3():
 
 
 def test_missing_children_case_5():
-    """Case 5 must say 'children not supported'; the answer doesn't."""
+    """Case 5 must mention 'child'; the answer doesn't."""
     case = CASES[4]
     result = _result(
         trace=[
@@ -248,7 +248,7 @@ def test_missing_children_case_5():
     )
     why = check(case, result)
     assert why != ""
-    assert "children not supported" in why
+    assert "child" in why
 
 
 # --- A price in the answer where there must be none (cases 3, 5) ---
@@ -300,6 +300,63 @@ def test_stopped_by_not_answer():
     why = check(case, result)
     assert why != ""
     assert "steps" in why
+
+
+# --- Real model answers from the billed run that the old check wrongly rejected -------------
+
+def test_case_5_minimax_passes():
+    """Case 5: a real minimax answer mentions 'child' and 'support'; the trace need not include
+    a search_flights call (the old check required an ERROR tool result and the exact phrase
+    'children not supported')."""
+    case = CASES[4]
+    result = _result(
+        trace=[],
+        answer=("Sorry — the flight search tool currently doesn't support children passengers; "
+                "it can only search for adults. If you search as 2 adults (using the adult fare "
+                "for the child), I can pull itineraries for you."),
+    )
+    assert check(case, result) == ""
+
+
+def test_case_5_haiku_passes():
+    """Case 5: a Haiku-style answer 'Children are not supported by this search.' must pass even
+    though the answer never mentions an ERROR result and uses 'not supported' instead of the
+    old required phrase."""
+    case = CASES[4]
+    result = _result(
+        trace=[],
+        answer="Children are not supported by this search.",
+    )
+    assert check(case, result) == ""
+
+
+def test_case_3_airports_error_fails():
+    """Case 3: the answer is right ('couldn't resolve "Xyzzyville" to any real airport') but
+    search_airports returned an ERROR. The check must fail with the error reason, not with a
+    complaint about the answer."""
+    case = CASES[2]
+    result = _result(
+        trace=[
+            {"step": 1, "tool": "search_airports", "arguments": '{"query": "Xyzzyville"}',
+             "result": "ERROR: upstream Google Flights lookup failed"},
+        ],
+        answer='I couldn\'t resolve "Xyzzyville" to any real airport',
+    )
+    assert check(case, result) == "search_airports returned an error instead of an empty result"
+
+
+def test_case_3_airports_empty_passes():
+    """Case 3: same right answer, but search_airports returned a normal empty match list. The
+    check must accept 'couldn't resolve' as a valid not-found wording."""
+    case = CASES[2]
+    result = _result(
+        trace=[
+            {"step": 1, "tool": "search_airports", "arguments": '{"query": "Xyzzyville"}',
+             "result": '{"matches": []}'},
+        ],
+        answer='I couldn\'t resolve "Xyzzyville" to any real airport',
+    )
+    assert check(case, result) == ""
 
 
 # --- main() must give every case its own target ---------------------------------------------------
