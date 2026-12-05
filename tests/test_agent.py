@@ -29,6 +29,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import fastflights_mcp.server as server  # noqa: E402  the real FastFlightsMCP server (in-memory)
 from fastflights_mcp.tools import search_airports  # noqa: E402
+import agent  # noqa: E402  the agent module: needed to monkeypatch streamable_http_client
 from agent import run, size  # noqa: E402  agent.py does not exist yet; the import will fail
 
 pytestmark = pytest.mark.anyio
@@ -265,3 +266,41 @@ async def test_over_budget_the_older_steps_are_replaced_by_notes(fake_upstream):
     assert size(after) < 1000, "compaction must put the conversation back under the budget"
     assert after[1]["content"] == "task", "the task line itself is never summarized"
     assert "flight" in after[2]["content"].lower()
+
+
+# ---- HTTP transport: the read timeout must outlive a slow multi-city call ----------------------
+def test_the_http_client_built_for_a_url_has_a_read_timeout_long_enough_for_multi_city(monkeypatch):
+    """When the agent connects over HTTP, the httpx.AsyncClient it builds (to carry the bearer
+    token) must give the hosted server enough time to answer a slow request. The server stops
+    starting new multi-city branches after MULTI_CITY_DEADLINE_SECONDS (120 s), and a cold start
+    can take most of that before any response begins. httpx's default read timeout is 5 s; on CI
+    the very first call (cold start plus a flight search) tripped ReadTimeout. The token below
+    is a sentinel, not a real secret: the test asserts on the timeout only and never prints or
+    logs the token."""
+    captured = {}
+
+    class _FakeTransport:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    def fake_streamable_http_client(url, **kwargs):
+        captured["url"] = url
+        captured["kwargs"] = kwargs
+        return _FakeTransport()
+
+    monkeypatch.setattr(agent, "streamable_http_client", fake_streamable_http_client)
+    monkeypatch.setenv("FASTFLIGHTS_TOKEN", "test-token-not-real")
+
+    agent._resolve_target("http://localhost:8000/mcp")
+
+    assert "http_client" in captured["kwargs"], \
+        "_resolve_target should pass an httpx.AsyncClient through streamable_http_client " \
+        "when a bearer token is present"
+    client = captured["kwargs"]["http_client"]
+    assert client.timeout.read >= 120, (
+        f"read timeout is {client.timeout.read}s; the hosted multi-city call can take up to "
+        f"120 s, so a shorter read timeout trips ReadTimeout on the first request")
+
