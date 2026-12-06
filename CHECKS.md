@@ -919,8 +919,8 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 
 `.github/workflows/eval.yml`: the no-key tests run on every push and pull request; the billed eval runs only when someone presses Run workflow, after the tests pass, so merges do not spend searches. It runs against the hosted server with two repository secrets: `OPENROUTER_API_KEY` (a separate CI key with a $2 monthly limit) and `MCP_TOKEN` (a hosted-server token).
 
-- Green run (minimax/minimax-m3, --min 3): GREEN_URL
-- Red run, on purpose (anthropic/claude-haiku-4.5, --min 5): RED_URL. It is red because Haiku cannot pass all five: it hits the one-cent cap on case 1, and case 3 fails on the search_airports bug.
+- Green run (minimax/minimax-m3, --min 3): https://github.com/Gabbykoms/FastFlightsMCP/actions/runs/47717282617
+- Red run, on purpose (anthropic/claude-haiku-4.5, --min 5): https://github.com/Gabbykoms/FastFlightsMCP/actions/runs/47717614438. It is red because Haiku cannot pass all five: it hits the one-cent cap on case 1, and case 3 fails on the search_airports bug.
 
 **Why --min 3 for the green run (disclosed):** case 3 fails on every run because of a known tool bug (`search_airports` errors on an unknown place; issue #19), and the eval runs against the hosted server, so a local fix would not reach CI until the server is redeployed. With --min 4, any one other model miss turns the run red. eval.py's default stays 4.
 
