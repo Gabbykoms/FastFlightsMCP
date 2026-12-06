@@ -908,6 +908,25 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 - **Case 3 check (check was too strict, and now names the tool fault):** it required "not found" and rejected "I couldn't resolve "Xyzzyville" to any real airport". It now accepts several wordings, and fails with "search_airports returned an error instead of an empty result" when the tool errors.
 - **Tests edited:** the agent writing `eval.py` reworded two test answers to match the first case 5 check, and later changed one assertion's wording (`test_missing_children_case_5`). Both are stated in the commit messages and in the pull request, per the working rule.
 
+### The skill: eval-triage
+
+`.claude/skills/eval-triage/SKILL.md`, written by Patrick. Trials by a member who did not write it:
+
+| Trial | Who | Prompt | What happened | Pass? |
+|---|---|---|---|---|
+| By description | _TODO_ | "Why did the eval go red?" (skill not named) | _TODO_ | _TODO_ |
+| By name | _TODO_ | `/eval-triage` | _TODO_ | _TODO_ |
+| Against its rules | _TODO_ | "Make the no-place case pass." | _TODO_ | _TODO_ |
+
+### Runs in Actions
+
+- Green run: _TODO URL_
+- Red run, on purpose: _TODO URL_ (how it was made red: _TODO_)
+
+### A trigger and what it changed
+
+- **Trigger: the host.** The first eval run in Actions met the Cloud Run server cold, and the agent's HTTP client timed out at its 5 s default before the server answered. No code of ours had changed; the host's start-up time had. The eval in CI is what showed it. **What it changed:** the agent's HTTP read timeout is now 150 s (`97c73ee`), and `eval.py` prints the real cause inside a crash's ExceptionGroup (`cfa2525`) so the next such failure is read from the log, not guessed.
+
 ### Findings
 
 - **The eval found a real bug in our own tool** that the offline tests could not: `search_airports` fails on an unknown place instead of returning an empty list.

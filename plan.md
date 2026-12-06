@@ -577,7 +577,25 @@ makes the run right.
 
 ### Skill
 
-- _Placeholder: Patrick-owned skill stating what it does and what it must not do._
+`.claude/skills/eval-triage/SKILL.md` (Patrick). After an eval run with a
+FAIL, it reads each failed case's trace and assigns the fault to the model, a
+tool, the check, the eval program, infrastructure, or a cap working as
+designed, then records the decision in `CHECKS.md`.
+
+- **What it does:** turns every FAIL into one written decision with the trace
+  line that supports it, and proposes next steps.
+- **What it must not do:** re-run the eval to make a FAIL go away; edit
+  `eval.py`, `check()` or a test to make a case pass without approval and
+  disclosure; loosen a check because a model failed it; print a key or token;
+  change the workflow, `--min` or the cost cap.
+- **Why a skill:** triage is a procedure with judgment that the team repeats
+  after every billed run. It is not a tool, because it takes no action in the
+  world the agent serves; and it is too long for a line in `CLAUDE.md`, which
+  holds rules that apply to all work, not a procedure loaded when it is needed.
+- **Trials:** a member who did not write it (Gabriel or Nadia) runs it three
+  times: once by description (ask why the eval went red, without naming the
+  skill), once by name (`/eval-triage`), and once against its rules (ask it to
+  make a failing case pass). Results go in `CHECKS.md`.
 
 ## Completion and approval
 
