@@ -919,11 +919,6 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 | By name | _TODO_ | `/eval-triage` | _TODO_ | _TODO_ |
 | Against its rules | _TODO_ | "Make the no-place case pass." | _TODO_ | _TODO_ |
 
-### Runs in Actions
-
-- Green run: _TODO URL_
-- Red run, on purpose: _TODO URL_ (how it was made red: _TODO_)
-
 ### A trigger and what it changed
 
 - **Trigger: the host.** The first eval run in Actions met the Cloud Run server cold, and the agent's HTTP client timed out at its 5 s default before the server answered. No code of ours had changed; the host's start-up time had. The eval in CI is what showed it. **What it changed:** the agent's HTTP read timeout is now 150 s (`97c73ee`), and `eval.py` prints the real cause inside a crash's ExceptionGroup (`cfa2525`) so the next such failure is read from the log, not guessed.
