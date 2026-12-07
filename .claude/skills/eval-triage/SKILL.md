@@ -32,13 +32,16 @@ the Why column alone.
    answer.
 3. **Compare with the case.** Look up the case in `CASES` and in `plan.md`: which tools it
    must call, must not call, and what the answer must and must not say.
-4. **Assign the fault to exactly one of these**, using the first one that fits:
-   - **The eval program**: `stopped_by` is `crash` with 0 steps, or several cases fail the
-     same way at the same point (for example, a reused connection). The model never got a
-     fair turn.
-   - **Infrastructure, none of the three**: the hosted server could not be reached, or a
-     timeout or cold start ended the run before the model acted. Check the log for
-     connection errors and for `RATE_LIMITED`.
+4. **Assign the fault to exactly one of these**, using the first one that fits. For a
+   `crash` (0 steps), first read the cause `eval.py` prints inside the ExceptionGroup in
+   the log; a crash alone does not say whose fault it is. Then choose between the first
+   two:
+   - **Infrastructure, none of the three**: the printed cause is outside our code: the
+     hosted server could not be reached, a timeout or cold start, a missing or truncated
+     secret ("Missing Authentication header"), or `RATE_LIMITED`. The model never acted.
+   - **The eval program**: the printed cause is in `eval.py` itself, or several cases fail
+     the same way at the same point for a reason in the harness (for example, a reused
+     connection). The model never got a fair turn.
    - **A cap working as designed**: `stopped_by` is `cost` or `steps` and the trace shows a
      reasonable path that simply cost or took more than the cap allows. Name the cap.
    - **A tool**: a tool returned `ERROR` or a result its intent file in `intent/` says it
