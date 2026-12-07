@@ -8,8 +8,11 @@
 # GitHub does not give secrets to pull requests from forks, and this workflow never prints
 # them. Without the OPENROUTER_API_KEY the eval job warns and passes.
 #
-# "Run workflow" on the Actions page takes a model name and a minimum pass count. Eval runs
-# only on workflow_dispatch so that merges never spend searches.
+# The billed eval runs on every push to main (after the tests pass) and on "Run workflow" on
+# the Actions page, which takes a model name and a minimum pass count. Pushes to main use
+# minimax/minimax-m3 with --min 3, the same threshold as the green run in CHECKS.md, because
+# case 3 fails on every run until search_airports is fixed and redeployed (issue #19).
+# Feature branches and pull requests run only the no-key tests, so they spend no searches.
 name: eval
 on:
   pull_request:
@@ -37,7 +40,7 @@ jobs:
       - run: python -m pytest tests -q
   eval:
     needs: tests                                     # no billed call until the free checks pass
-    if: github.event_name == 'workflow_dispatch'    # merges must not spend searches
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -51,9 +54,11 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           FASTFLIGHTS_TOKEN: ${{ secrets.MCP_TOKEN }}
+          MODEL: ${{ inputs.model || 'minimax/minimax-m3' }}
+          MIN: ${{ inputs.min || '3' }}
         run: |
           if [ -z "$OPENROUTER_API_KEY" ]; then
             echo "::warning::OPENROUTER_API_KEY is not a secret in this repository, so the billed eval did not run."
             exit 0
           fi
-          python eval.py --model "${{ inputs.model }}" --min "${{ inputs.min }}" --server https://fastflights-605433677774.us-east1.run.app/mcp
+          python eval.py --model "$MODEL" --min "$MIN" --server https://fastflights-605433677774.us-east1.run.app/mcp

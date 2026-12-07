@@ -932,7 +932,7 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 
 ### The eval in CI (lab step 3)
 
-`.github/workflows/eval.yml`: the no-key tests run on every push and pull request; the billed eval runs only when someone presses Run workflow, after the tests pass, so merges do not spend searches. It runs against the hosted server with two repository secrets: `OPENROUTER_API_KEY` (a separate CI key with a $2 monthly limit) and `MCP_TOKEN` (a hosted-server token).
+`.github/workflows/eval.yml`: the no-key tests run on every push and pull request; the billed eval runs after the tests pass, on every push to `main` (minimax/minimax-m3, --min 3) and when someone presses Run workflow with a model name and threshold. Feature branches and pull requests run only the no-key tests, so they spend no searches. (Until 2026-12-07 the billed eval ran only on Run workflow; it was added on pushes to `main` to match the Week 11 sheet.) It runs against the hosted server with two repository secrets: `OPENROUTER_API_KEY` (a separate CI key with a $2 monthly limit) and `MCP_TOKEN` (a hosted-server token).
 
 - Green run (minimax/minimax-m3, --min 3): https://github.com/Gabbykoms/FastFlightsMCP/actions/runs/47717282617
 - Red run, on purpose (anthropic/claude-haiku-4.5, --min 5): https://github.com/Gabbykoms/FastFlightsMCP/actions/runs/47717614438. It is red because Haiku cannot pass all five: it hits the one-cent cap on case 1, and case 3 fails on the search_airports bug.
