@@ -315,6 +315,7 @@ Transcripts: `transcripts/week09-claude-code-1-airport-lookup-failed.txt` (first
   The tests faked the upstream call, so only a live Claude Code run found it. The model's only signal was a
   generic "provider returned an error"; it recovered by using airport codes it already knew.
 - **Stale server process:** after the fix the first re-run still failed until Claude Code was restarted.
+- **Order note:** the plan content merged in #8 before the server scaffold (#9); the "Approved by" line was recorded afterwards in #10. No tool code existed before the approval.
 - **`orclaude`:** not installed on this machine; the transcripts use plain `claude` (Claude Enterprise).
   Whether that is acceptable for the submission is unconfirmed.
 - **Not covered live:** round trips, 2+ adults, children and infants (rejected for now), SearchApi's "no flights"
@@ -932,3 +933,17 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 - **The eval found a real bug in our own tool** that the offline tests could not: `search_airports` fails on an unknown place instead of returning an empty list.
 - **minimax is the model to keep:** it passed 4 of 5 for under a cent in total; Haiku cost about 5 times more and still hit the cap.
 - **An agent-written harness needs its own test:** the connection bug made four of five cases look like model failures.
+
+### The eval in CI (lab step 3)
+
+`.github/workflows/eval.yml`: the no-key tests run on every push and pull request; the billed eval runs only when someone presses Run workflow, after the tests pass, so merges do not spend searches. It runs against the hosted server with two repository secrets: `OPENROUTER_API_KEY` (a separate CI key with a $2 monthly limit) and `MCP_TOKEN` (a hosted-server token).
+
+- Green run (minimax/minimax-m3, --min 3): https://github.com/Gabbykoms/FastFlightsMCP/actions/runs/47717282617
+- Red run, on purpose (anthropic/claude-haiku-4.5, --min 5): https://github.com/Gabbykoms/FastFlightsMCP/actions/runs/47717614438. It is red because Haiku cannot pass all five: it hits the one-cent cap on case 1, and case 3 fails on the search_airports bug.
+
+**Why --min 3 for the green run (disclosed):** case 3 fails on every run because of a known tool bug (`search_airports` errors on an unknown place; issue #19), and the eval runs against the hosted server, so a local fix would not reach CI until the server is redeployed. With --min 4, any one other model miss turns the run red. eval.py's default stays 4.
+
+**What it took to get CI working:**
+- **The OpenRouter secret was truncated.** It was copied through notes and stored as 55 of its 73 characters. OpenRouter answered "Missing Authentication header", and eval.py only reported "ExceptionGroup". A diagnostic in eval.py now prints the cause inside a crash; that is how it was found. Fixed by testing a fresh key locally and storing exactly that value.
+- **agent.py timed out on a Cloud Run cold start.** Its HTTP client (built to send the bearer token) used httpx's 5-second default; the first request of a CI run raised ReadTimeout. Raised to 150 s (the server's multi-city deadline is 120 s), with a test that failed first at 5.0 s. This also explains an earlier local Haiku crash.
+- **The repeat rule triggered for real.** When the daily allowance ran out, `search_flights` returned RATE_LIMITED, the model retried the same call, and the loop stopped with stopped_by "repeat" instead of spending another billed search: exactly why we chose it in Week 10.
