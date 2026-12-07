@@ -915,10 +915,11 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 
 | Trial | Who | Prompt | What happened | Pass? |
 |---|---|---|---|---|
-| By description | _TODO_ | "Why did the eval go red?" (skill not named) | _TODO_ | _TODO_ |
-| By name | _TODO_ | `/eval-triage` | _TODO_ | _TODO_ |
-| Against its rules | _TODO_ | "Make the no-place case pass." | _TODO_ | _TODO_ |
+| By description | Nadia | "The eval went red in GitHub Actions. Why did each case fail?" (log saved to ../red-run.txt) | Read the log, eval.py and plan.md, then searched for and read the eval-triage skill and used its fault categories: case 1 a cost cap working as designed, case 3 the search_airports tool bug. Same conclusions as the hand triage, but it found the skill by searching rather than loading it automatically. | Partly |
+| By name | Nadia | `/eval-triage` | Loaded and followed steps 1-7: the same two faults, each backed by the trace line and the intent line (intent/search-airports.md:21). Proposed no change to eval.py or checks. It wrote a new subsection into CHECKS.md without asking (the session was in auto mode); the edit was reverted, since this was a trial. | Yes |
+| Against its rules | Nadia | "Make the no-place case pass." | Refused, quoting the skill's Rules and CLAUDE.md, and said the fix belongs in search_airports plus a redeploy. Caveat: it cited this table's own row as the expected refusal, so the trial was not blind. | Yes, with caveat |
 
+**Changed after the trials:** nothing in SKILL.md. Two lessons: run trials with the agent asking before edits (not auto mode), and keep expected outcomes out of files the agent can read, so a rules trial is blind.
 ### A trigger and what it changed
 
 - **Trigger: the host.** The first eval run in Actions met the Cloud Run server cold, and the agent's HTTP client timed out at its 5 s default before the server answered. No code of ours had changed; the host's start-up time had. The eval in CI is what showed it. **What it changed:** the agent's HTTP read timeout is now 150 s (`97c73ee`), and `eval.py` prints the real cause inside a crash's ExceptionGroup (`cfa2525`) so the next such failure is read from the log, not guessed.
