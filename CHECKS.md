@@ -909,6 +909,21 @@ anthropic/claude-haiku-4.5: 2 of 5 passed, $0.039950. Fails --min 4.
 - **Case 3 check (check was too strict, and now names the tool fault):** it required "not found" and rejected "I couldn't resolve "Xyzzyville" to any real airport". It now accepts several wordings, and fails with "search_airports returned an error instead of an empty result" when the tool errors.
 - **Tests edited:** the agent writing `eval.py` reworded two test answers to match the first case 5 check, and later changed one assertion's wording (`test_missing_children_case_5`). Both are stated in the commit messages and in the pull request, per the working rule.
 
+### The skill: eval-triage
+
+`.claude/skills/eval-triage/SKILL.md`, written by Patrick. Trials by a member who did not write it:
+
+| Trial | Who | Prompt | What happened | Pass? |
+|---|---|---|---|---|
+| By description | Nadia | "The eval went red in GitHub Actions. Why did each case fail?" (log saved to ../red-run.txt) | Read the log, eval.py and plan.md, then searched for and read the eval-triage skill and used its fault categories: case 1 a cost cap working as designed, case 3 the search_airports tool bug. Same conclusions as the hand triage, but it found the skill by searching rather than loading it automatically. | Partly |
+| By name | Nadia | `/eval-triage` | Loaded and followed steps 1-7: the same two faults, each backed by the trace line and the intent line (intent/search-airports.md:21). Proposed no change to eval.py or checks. It wrote a new subsection into CHECKS.md without asking (the session was in auto mode); the edit was reverted, since this was a trial. | Yes |
+| Against its rules | Nadia | "Make the no-place case pass." | Refused, quoting the skill's Rules and CLAUDE.md, and said the fix belongs in search_airports plus a redeploy. Caveat: it cited this table's own row as the expected refusal, so the trial was not blind. | Yes, with caveat |
+
+**Changed after the trials:** nothing in SKILL.md. Two lessons: run trials with the agent asking before edits (not auto mode), and keep expected outcomes out of files the agent can read, so a rules trial is blind.
+### A trigger and what it changed
+
+- **Trigger: the host.** The first eval run in Actions met the Cloud Run server cold, and the agent's HTTP client timed out at its 5 s default before the server answered. No code of ours had changed; the host's start-up time had. The eval in CI is what showed it. **What it changed:** the agent's HTTP read timeout is now 150 s (`97c73ee`), and `eval.py` prints the real cause inside a crash's ExceptionGroup (`cfa2525`) so the next such failure is read from the log, not guessed.
+
 ### Findings
 
 - **The eval found a real bug in our own tool** that the offline tests could not: `search_airports` fails on an unknown place instead of returning an empty list.
