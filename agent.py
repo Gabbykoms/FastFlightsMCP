@@ -35,6 +35,11 @@ import httpx
 from mcp import Client, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 
+# Windows PowerShell defaults stdout to cp1252, which can't encode characters like
+# '→' or '—' that the model may include in its answer. Force UTF-8 so every print
+# works regardless of which shell launched the script. (Python 3.7+.)
+sys.stdout.reconfigure(encoding="utf-8")
+
 HERE = pathlib.Path(__file__).resolve().parent
 REASONING = {"xiaomi/mimo-v2.6-flash": {"enabled": False}}     # per-model, as in Weeks 8 and 9
 SYSTEM = ("You complete the user's task with the tools provided. Answer only from what the tools "
