@@ -1,7 +1,7 @@
 # FastFlightsMCP: Cheapest dates
 
-Status: Draft — under review.
-Named team approver:
+Status: Approved by Gabriel, Nadia and Patrick, 2026-12-18.
+Named team approvers: Gabriel, Nadia and Patrick
 
 ## Purpose
 
