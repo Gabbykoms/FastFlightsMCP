@@ -282,14 +282,14 @@ MIT (TBD)
 
 ## Cost ledger
 
-Record actual billed usage after each evaluation or live verification. Model
-charges and SearchApi charges are separate; a model-free client can still incur
-SearchApi charges. No spending totals have been verified for this draft.
+Model charges and SearchApi charges are billed separately. A model-free client still costs SearchApi searches.
+Totals were read from the OpenRouter and SearchApi dashboards for the final presentation (2026-12-07).
 
 | Category | Recorded total | Evidence |
 |---|---|---|
-| OpenRouter model calls | Pending reconciliation | Provider usage and evaluation logs |
-| SearchApi searches | Pending reconciliation | Attempt counts and provider billing records |
-| Hosting / distribution | PyPI package published (free); hosted deployment not started | Release records in `CHECKS.md` |
+| OpenRouter model calls | **$0.090**: Week 10 agent runs, $0.043 (minimax ×2, Haiku ×2, 2 cap trips); Week 11 final eval, $0.007 (minimax, 4/5) + $0.040 (Haiku, 2/5) | OpenRouter usage page; per-run costs in `CHECKS.md` |
+| SearchApi searches | **~$0.03**, the rest of the dashboard total (about $0.004 a request in our recordings) | SearchApi dashboard; request counts in `CHECKS.md` |
+| Hosting / distribution | PyPI package published (free). Hosted on Google Cloud Run since 2026-11-30 (one instance). Cloud billing is not included in the total above | `CHECKS.md` Stage 7; `spec.md` section 4.1 |
+| **Project total** | **$0.12**, from the dashboards | Final presentation, cost ledger slide |
 
-Explain project totals above about $10, as requested by the course brief.
+The total is far under the course brief's ~$10 guideline, so it needs no explanation.
