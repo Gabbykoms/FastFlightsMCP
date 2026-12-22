@@ -289,7 +289,7 @@ Totals were read from the OpenRouter and SearchApi dashboards for the final pres
 |---|---|---|
 | OpenRouter model calls | **$0.090**: Week 10 agent runs, $0.043 (minimax ×2, Haiku ×2, 2 cap trips); Week 11 final eval, $0.007 (minimax, 4/5) + $0.040 (Haiku, 2/5) | OpenRouter usage page; per-run costs in `CHECKS.md` |
 | SearchApi searches | **~$0.03**, the rest of the dashboard total (about $0.004 a request in our recordings) | SearchApi dashboard; request counts in `CHECKS.md` |
-| Hosting / distribution | PyPI package published (free). Hosted on Google Cloud Run since 2026-11-30 (one instance). Cloud billing is not included in the total above | `CHECKS.md` Stage 7; `spec.md` section 4.1 |
-| **Project total** | **$0.12**, from the dashboards | Final presentation, cost ledger slide |
+| Hosting / distribution | PyPI package published (free). Hosted on Google Cloud Run since 2026-11-30 (one instance): **$0.65**, as reported by Gabriel | Gabriel's figure, PR #62; `CHECKS.md` Stage 7; `spec.md` section 4.1 |
+| **Project total** | **$0.77**: $0.12 for model calls and searches, plus $0.65 for hosting | Final presentation, cost ledger slide; Gabriel's hosting figure |
 
 The total is far under the course brief's ~$10 guideline, so it needs no explanation.

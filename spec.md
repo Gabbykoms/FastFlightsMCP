@@ -546,12 +546,11 @@ in memory; the SearchApi account cap is the hard limit.
 
 ## 8. Cost estimate
 
-Actual project total: **$0.12** from the provider dashboards (README cost
-ledger): about $0.09 of OpenRouter model calls (Week 10 agent runs and the Week
+Actual project total: **$0.77** (README cost ledger). That is $0.12 from the
+provider dashboards plus $0.65 of Cloud Run hosting, as reported by Gabriel. The $0.12 is about $0.09 of OpenRouter model calls (Week 10 agent runs and the Week
 11 eval) and the remaining ~$0.03 of SearchApi searches (~$0.004 a request). One task with
 minimax-m3 costs about $0.002–0.005; the same task with Claude Haiku 4.5 costs
-about 12 times more. PyPI publication is free. The $0.12 does not include Google Cloud billing for the
-Cloud Run service, which Gabriel reads from the Cloud console. Well under the brief's
+about 12 times more. PyPI publication is free. The total is well under the brief's
 ~$10 guideline.
 
 ## 9. Decisions made
