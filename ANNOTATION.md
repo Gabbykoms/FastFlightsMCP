@@ -113,3 +113,210 @@ An MCP tool that answers "is this a good price?" for one trip. It reports Google
 ### What did I learn?
 - **The agent was confidently wrong about the order of faults.** The first draft (written with Claude) put "the eval program" first for any crash with 0 steps. Nadia's review on #55 showed that in our real runs only one 0-step crash was `eval.py`'s fault (the reused connection); the others were a truncated secret and a Cloud Run cold-start timeout, which are infrastructure. The skill now reads the cause `eval.py` prints inside the crash before choosing (`837abd9`).
 - **A teammate who did not write it is the real test:** the trials by description, by name and against its rules are recorded in `CHECKS.md`.
+
+## search_flights (Gabriel)
+
+### What is this?
+The tool takes airport codes, dates and an optional budget, and returns up to
+five ranked itineraries with a recommendation. It doesn't buy anything.
+
+### Why this choice?
+We started with adults only. The provider returns one price for the whole
+party, and a child's or infant's fare can differ, so we couldn't split the
+total correctly; supporting them needs a team decision. Google has no public
+flights API (it shut down QPX Express in 2018), so we used SearchApi, which
+gave us 100 free searches.
+
+### What breaks?
+When our SearchApi credits ran out, searches failed with rate-limiting errors
+(the tool reports these as `RATE_LIMITED`).
+
+### What did I learn?
+The agent wrote the SearchApi adapter and its tests, and the tests looked
+complete. When I broke the adapter on purpose in eight ways, the tests caught
+only seven: nothing checked that a return flight departs after the outbound
+lands, so a bad round trip would have been returned as valid. We added that
+test. Now I ask the agent about edge cases it might overlook, and I break the
+code on purpose to check that the tests catch it.
+
+## search_multi_city (Gabriel)
+
+### What is this?
+It gives the model the ability to search multi-city trips: 2 to 6 legs, each
+starting in the city where the previous one ended. It returns up to five
+complete trips, ranked with the same budget rules as search_flights.
+
+### Why this choice?
+A lot of travel is rarely a straight flight. We want users to have the
+flexibility, and certain legs of a journey can have multiple options the user
+should be free to choose from. The beam of 3 is internal: it controls how many
+options from each leg are used to search the next leg. The user never sees
+it, and its purpose is saving requests.
+
+### What breaks?
+Chained leg requests are slow. In a live run one request took 19.4 seconds
+against the 20-second limit and another timed out, which failed the whole
+search. We gave multi-city its own 45-second request timeout and a 120-second
+overall deadline; a branch that times out is now skipped and the result is
+marked not exhaustive.
+
+### What did I learn?
+While building the beam, three beam tests failed against a correct adapter.
+The agent's test helper `step_tokens` looked up the wrong step's data. We
+fixed the helper and left the assertions unchanged. Agent-written tests can be
+wrong too, so they need the programmer's judgment: when a test fails, I check
+the test as well as the code, and I never weaken an assertion just to make it
+pass.
+
+## Provider adapter (Gabriel)
+
+### What is this?
+It's the part of the server that knows SearchApi's flight format. It builds
+the requests (at most 10 per tool call), sends them through the gateway, and
+turns the answers into one common shape the tools use, so the tools never see
+SearchApi's format.
+
+### Why this choice?
+It's reusable code for the provider: search_flights and search_multi_city both
+use it, so SearchApi's format, the request cap and the key handling are
+written once. The tests can also replace it with recorded responses, so they
+never touch the network.
+
+### What breaks?
+In multi-city searches, each leg's option comes with a token used to search
+the next leg. Sometimes a token leads nowhere: SearchApi answers with success
+but says Google Flights returned no results. On a Chicago–Madrid–Rome trip all
+three final-leg branches were dead, and the search found nothing after 7
+requests. Now a dead branch is replaced by the next-best partial trip while
+there are requests to spare.
+
+### What did I learn?
+Not every HTTP 200 means the search worked: SearchApi returns success with a
+"no results" body for a dead branch. The agent's first draft of the refill had
+its own gap: a branch that timed out was skipped, but the result wasn't marked
+not exhaustive, so a partial search would have looked complete. The tests I
+wrote alongside it caught that before it was committed. I learned to check
+what a response actually says, not just its status, and to make sure a partial
+result always says it's partial.
+
+## Hosted server: gateway (Gabriel)
+
+### What is this?
+The gateway is the single exit for every billed SearchApi request. It reads
+the key from the environment, sends it in a header rather than the URL, and
+lets a check run before each attempt that can refuse the request; that's how
+spend limits are enforced.
+
+### Why this choice?
+I wanted one central place to limit spending. Before, billed requests left
+the server through three separate code paths, so a hosted server couldn't
+count or cap them. Now every request passes through the gateway, and the key
+handling is written once.
+
+### What breaks?
+search_airports used to replace every failure with a generic "Upstream
+airport lookup failed. Retry shortly." Once the gateway could refuse
+requests, that would hide a spend-limit refusal or a missing key behind what
+looked like a temporary glitch, and the model would just retry. The gateway
+change made it pass the real reason through, for example
+`CONFIGURATION_ERROR: SEARCHAPI_API_KEY is not set on the server`.
+
+### What did I learn?
+The agent's first gateway tests looked complete, but when I broke the gateway
+on purpose two breaks got through: a check could edit the request it was
+handed and change what was actually sent, and `send_sync` could silently
+swallow HTTP errors. Both were things the code must not do, and the agent's
+tests only checked what it should do. We added tests for both. I learned to
+test what the code must not do, as well as what it must.
+
+## Hosted server: spend control (Gabriel)
+
+### What is this?
+It controls how many SearchApi requests each caller gets on the hosted server
+and records each one: 50 a day per caller and 200 for the whole server, reset
+at midnight UTC. A caller over the limit is refused before anything is sent.
+It's only on in hosted mode, since local users pay with their own key.
+
+### Why this choice?
+The hosted server spends my SearchApi key, so without limits one caller or a
+runaway agent loop could use up all the credits. Each caller gets their own
+daily allowance, and the server as a whole has a cap.
+
+### What breaks?
+The ledger is kept in memory, so a restart resets every count, and Cloud Run
+restarts the container whenever it scales down after being idle. A caller
+could get a fresh allowance after a restart. Only SearchApi's own account cap
+is a hard limit. A durable store can replace the in-memory one without
+changing the callers.
+
+### What did I learn?
+The agent wrote a test meant to show the lock stops two requests from
+overspending at once. When I removed the lock, the test still passed: the
+check and update were too fast for the threads to collide, so the test could
+never fail. We rebuilt it with a limit check that pauses mid-comparison to
+force the collision. I learned that a test which still passes after I remove
+the thing it's testing proves nothing, and that rare race conditions are
+still real.
+
+## Hosted server: authentication (Gabriel)
+
+### What is this?
+It decides who may use the hosted server. Each caller gets a bearer token,
+shown once when it's made; the server stores only its SHA-256 hash. On every
+request it hashes the token it receives and compares it with the stored
+hashes in constant time. Any failure gets the same 401, and a valid token
+tells spend control which caller to charge.
+
+### Why this choice?
+The server is for our team, the instructor and a few testers, not the public,
+so a full sign-in system like OAuth was more than we needed. A static token
+per caller is simple, names the caller for their daily allowance, and can be
+revoked by removing one entry. Storing hashes means a leaked configuration
+doesn't leak working tokens.
+
+### What breaks?
+Tokens are static, so revoking or adding one means editing the configuration
+and redeploying. There is also no limit on failed attempts; Cloud Run and the
+per-caller allowance limit the damage. The caller administration script makes
+the editing safer, but it is still a manual step.
+
+### What did I learn?
+The agent's authentication tests all passed even when the server ran as a
+stateful app, which keeps a session between requests. The server must be
+stateless so every request is authenticated on its own and one caller can
+never inherit another's identity from an earlier request. Breaking the code
+on purpose found the gap, and a test now requires the stateless app. I
+learned that a security property the agent doesn't test for can quietly
+disappear, so each one needs its own test.
+
+## Hosted server: the container (Gabriel)
+
+### What is this?
+The Dockerfile builds the image that runs the hosted server on Google Cloud
+Run. It installs this checkout, runs as a non-root user and starts
+`fastflights-mcp --http`. It holds no secrets: the SearchApi key, the token
+hashes and the public hostname come from Cloud Run when the container
+starts.
+
+### Why this choice?
+I chose Cloud Run because its free tier covers a small server like ours and
+it's easier to host with: it runs the container and gives it a public HTTPS
+address. Building from this checkout means what is deployed is exactly the commit that
+was tested. Keeping secrets out of the image means anyone who gets the image
+gets no key. `.dockerignore` keeps `env.local`, the recovery-code files and
+`.git` out of the build, and running as non-root limits what an attacker
+could do inside the container.
+
+### What breaks?
+The first real deployment answered the health check, `GET /healthz`, with
+Google's own 404 page. Cloud Run reserves some paths ending in "z" and
+answers them before the container sees them. Our tests ran the container on
+my Mac, never through Cloud Run, so none of them could show it. The health
+path is now `/health`.
+
+### What did I learn?
+`/healthz` was the agent's choice, a common convention it applied
+confidently, and 600 passing tests agreed with it. The tests checked our code
+against our own assumptions, not against the platform. I learned that a
+deployment isn't verified until it's checked on the real platform, and that
+the agent's conventions need checking against the platform's documentation.

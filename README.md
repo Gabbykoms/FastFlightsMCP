@@ -278,7 +278,7 @@ Week 9 follows the lab's commit sequence: working rules, approved plan, failing 
 
 ## License
 
-MIT (TBD)
+MIT
 
 ## Cost ledger
 
