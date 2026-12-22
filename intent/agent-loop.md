@@ -1,6 +1,6 @@
 # FastFlightsMCP: Our own agent loop
 
-Status: Draft, agreed by team 2026-11-22.
+Status: Approved by Gabriel, Nadia and Patrick, 2026-12-18.
 Named team approver: Nadia Boudhaim Maguire
 
 ## Purpose

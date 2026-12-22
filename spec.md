@@ -1,7 +1,9 @@
 # FastFlightsMCP: Specification
 
-**Status:** Draft — specification decisions in progress; not approved for implementation
-**Date:** 2026-11-22
+**Status:** Approved by Gabriel, Nadia and Patrick, 2026-12-18. It describes the system as built (v0.2, `main` at `c01c0ec`).
+**Date:** 2026-11-22, revised 2026-12-18 to match the implementation
+**How to read it:** sections 1–3 are the contract the tools were built and tested against. Where the build
+differs from the original draft, the difference is stated in place and collected in section 9.
 **Inputs:** `intent/*.md`, `README.md`, [Team Project 2 brief](https://github.com/kousen/ai-integration-course/blob/main/assignments/team-project-2.md), [worked MCP example](https://github.com/kousen/ai-integration-course/tree/main/examples/mcp-server)
 **No code is written in this document.** Interfaces are signatures and payload shapes only.
 
@@ -29,11 +31,12 @@ local stdio without remote hosting. Nadia reported a separate verbal grading
 expectation about deployment; that clarification is not treated as verified
 written policy here and does not change our chosen release scope.
 
-The current implementation milestone covers the entire product described below:
-all five tools, both hosts, caching, evaluation, hosted deployment, and package
-publishing. The two-tool Week 9 lab is an intermediate verification checkpoint,
-not the completion boundary. Internal sequencing does not defer any of these
-deliverables to a separate implementation milestone.
+This release (v0.2) delivers all five tools, both hosts, the evaluation in CI,
+a hosted deployment on Google Cloud Run (section 4.1), and the PyPI package. Three
+things in the original draft were **not built** in this release and are listed in the
+README roadmap under "Next": a flight-result cache, parties with children or
+infants (rejected with `UNSUPPORTED_FILTER`; searches are adults only), and
+per-leg customization IDs for `search_multi_city`.
 
 The implementation includes:
 
@@ -46,14 +49,15 @@ The implementation includes:
   trips and never invents unavailable fares or flight details.
 - An MCP server usable by compatible external hosts, plus the project's own
   agent loop and a no-model client for protocol verification.
-- Caching, rate limiting, input validation, actionable upstream failures,
-  credential handling, and automated offline tests for all tools.
+- Request limits, input validation, actionable upstream failures, credential
+  handling, and automated offline tests for all tools. Caching is limited to an
+  in-process cache of airport lookups in `search_airports`; flight results are
+  not cached, so `cache_hit` is always `false` for the travel tools.
 - A published Python package with the `fastflights-mcp` entry point, runnable
   through `uvx fastflights-mcp`, with installation, configuration, and host
   connection instructions for people outside the team.
-- Local stdio operation and remote hosting through streamable HTTP. The
-  deployment, access controls, credential ownership, and operating-cost model
-  must be specified before the hosted service is released.
+- Local stdio operation and remote hosting through streamable HTTP on Google
+  Cloud Run, with bearer-token callers and daily request allowances (section 4.1).
 
 Completion means all five tools and the agent loop are implemented and verified,
 the package is published and tested from a clean external installation, and
@@ -62,9 +66,8 @@ Release documentation must explain required credentials, supported workflows,
 limits, and how users confirm fares through the returned booking-site links.
 
 Price-watch alerts are deferred and are not required for this release.
-Whether baggage/fare-class details, listed in the README as a future idea,
-belong in this release remains to be confirmed; their behavior is not yet
-specified. City-to-airport expansion is already included through the existing
+Baggage and fare-class details are not in this release (README "Later");
+their behavior is not specified. City-to-airport expansion is already included through the existing
 search intents.
 
 ## 2. Global decisions
@@ -114,7 +117,7 @@ until fixture validation. No live paid calls have been made to validate these co
 
 ### 3.1 Shared contract and responsibilities
 
-**Proposed ownership:** the server validates inputs, resolves provider responses,
+**Ownership:** the server validates inputs, resolves provider responses,
 enforces hard filters and budget eligibility, ranks candidates, and selects the
 returned options. The host collects missing information, resolves city names
 through `search_airports`, and explains the structured results. A server never
@@ -124,17 +127,17 @@ asks the traveler a question directly. Hosts must not relax constraints silently
 
 | Type / argument | Contract | Limits / defaults |
 |---|---|---|
-| AirportSet | Array of distinct uppercase three-letter IATA codes | Proposed 1–10; a specific requested airport becomes a singleton. Raw city names are resolved first. |
-| Date | String, `YYYY-MM-DD`, valid calendar date | Proposed: today or later, using UTC for the server's input-date boundary; provider booking horizon must be verified. |
+| AirportSet | Array of distinct uppercase three-letter IATA codes | 1–10; a specific requested airport becomes a singleton. Raw city names are resolved first. |
+| Date | String, `YYYY-MM-DD`, valid calendar date | Today or later, using UTC for the server's input-date boundary; provider booking horizon must be verified. |
 | `cabin` | `economy`, `premium_economy`, `business`, `first` | Required for travel tools; host asks when missing. |
-| `adults` | Strict integer | Proposed 1–9; default 1. |
-| `children` | Strict integer | Proposed 0–8; default 0. |
-| `infants_in_seat`, `infants_on_lap` | Strict integers | Proposed 0–8 each; default 0; lap infants cannot exceed adults. Split replaces README's ambiguous `infants` argument, subject to review. |
-| Passenger party | Sum of all passenger counts | Proposed maximum 9, same party across legs. |
+| `adults` | Strict integer | 1–9; default 1. |
+| `children` | Strict integer | 0–8 in the schema, default 0. **This release rejects any nonzero value with `UNSUPPORTED_FILTER`** (adults only). |
+| `infants_in_seat`, `infants_on_lap` | Strict integers | 0–8 each in the schema, default 0; lap infants cannot exceed adults. Nonzero values are rejected in this release, as for `children`. |
+| Passenger party | Sum of all passenger counts | Maximum 9, same party across legs. |
 | `currency` | Uppercase three-letter currency code | Default USD; must also be supported by the configured provider. |
 | `budget` | Positive finite decimal amount or null | Default null; per person for the entire itinerary, in `currency`. |
 | `strict_budget` | Boolean | Default false; true requires `budget`. |
-| `max_stops` | Strict integer or null | Proposed 0–2 or null for unrestricted; applies per requested leg. |
+| `max_stops` | Strict integer or null | 0–2 or null for unrestricted; applies per requested leg. |
 
 Reject unknown arguments, booleans supplied as integers, numeric strings supplied
 as counts, invalid enums, and out-of-range values before executing the tool body.
@@ -201,15 +204,14 @@ IATA codes are not already supplied. Not a reverse-lookup tool.
 
 | Argument | Type | Required | Limits / notes |
 |---|---|---|---|
-| `query` | String | Yes | Proposed 1–100 characters after trimming; reject whitespace-only input. |
+| `query` | String | Yes | 1–100 characters after trimming; reject whitespace-only input. |
 
 **Result:** common envelope plus `matches`, an array of up to 10 objects with
 exactly `iata`, `name`, `city`, and `country`, all strings. Preserve upstream
 order among valid airport matches; do not return stations or invented IATA codes.
-The initial server checkpoint may run without a cache, but milestone completion
-requires caching. For the complete implementation, cache
-by normalized query; proposed normalization is trim, collapse whitespace, and
-case-fold. Backend, TTL, and unavailable-cache behavior remain open.
+Lookups are cached in process by normalized query (trim, collapse whitespace,
+case-fold). There is no TTL; the cache lives until the process restarts. A
+Redis-backed shared cache was considered and deferred (section 9).
 
 **Not found:** `matches: []` with an explanatory message, normal success. The
 host may rephrase the query within its step/cost caps.
@@ -234,7 +236,7 @@ required dates, and cabin are known. Resolve city names first.
 
 | Argument | Type | Required | Limits / notes |
 |---|---|---|---|
-| `origin`, `destination` | AirportSet | Yes | Proposed arrays support all resolved airports in one combined search. |
+| `origin`, `destination` | AirportSet | Yes | Arrays support all resolved airports in one combined search. |
 | `depart_date` | Date | Yes | Local departure date. |
 | `return_date` | Date or null | No | Null means one-way; otherwise round-trip, on or after departure date. |
 | `cabin` | Shared cabin enum | Yes | No silent default. |
@@ -246,7 +248,7 @@ and two per round-trip result. The return leg travels back between the requested
 location sets. Validate actual chronological feasibility, including overnight
 arrivals. Intermediate outbound selections without a confirmed return and total
 fare are not complete round trips. Follow provider selection steps internally.
-Proposed omission of public `sort_by` and `limit` keeps the agreed ranking and
+Omitting public `sort_by` and `limit` keeps the agreed ranking and
 five-result behavior consistent; this supersedes the README sketch if approved.
 
 **Not found:** `results: []`, `recommended_id: null`, and a message identifying
@@ -277,7 +279,7 @@ of a previously returned itinerary while holding the other flights fixed.
 | `cabin` | Shared cabin enum | Yes | Same cabin on all legs. |
 | Passenger arguments, `currency` | Shared types | No | Same party and currency throughout. |
 | `budget`, `strict_budget`, `max_stops` | Shared types | No | Whole-trip budget; top-level stop limit applies to every leg. |
-| `customization` | Object or null | No | Proposed `{itinerary_id: string, leg_index: integer}`; index is zero-based and in range. |
+| `customization` | Object or null | No | **Not built in this release** (README "Next"). Designed as `{itinerary_id: string, leg_index: integer}`, with a zero-based index that must be in range. |
 
 Dates must be nondecreasing; actual flights must also arrive before the next
 leg departs. Validate city continuity using trusted location metadata, not IATA
@@ -288,7 +290,7 @@ the host may supply an exception only when the user explicitly requests it.
 
 For customization, resolve the itinerary ID to a server-held snapshot scoped to
 the caller/session; require all unchanged inputs and flights to match it. Recheck
-availability and the complete fare. Proposed ID expiry follows the flight-cache
+availability and the complete fare. ID expiry was to follow the flight-cache (not built)
 TTL, which remains open. A missing, expired, or mismatched ID returns
 `STALE_SELECTION` with instructions to search again, not a silent new selection.
 Do not accept arbitrary provider tokens or authenticated URLs as IDs.
@@ -352,17 +354,17 @@ wants inexpensive dates before choosing exact flights.
 | `trip_type` | `one_way` or `round_trip` | Yes | Explicit; do not infer from absent fields. |
 | `depart_start`, `depart_end` | Date | Yes | Inclusive ordered window. |
 | `return_start`, `return_end` | Date or null | For round trips | Both required for round trips, forbidden for one-way. |
-| `nights` | Strict integer or null | No | Proposed 1–365; round-trip only; filters date pairs to a fixed stay. |
+| `nights` | Strict integer or null | No | 1–365; round-trip only; filters date pairs to a fixed stay. |
 | `cabin` | Shared cabin enum | Yes | Required. |
 | Passenger arguments, `currency`, `max_stops` | Shared types | No | Shared defaults. |
-| `limit` | Strict integer | No | Proposed 1–10, default 5. |
+| `limit` | Strict integer | No | 1–10, default 5. |
 
-Proposed initial trip-length interface: explicit return window with optional
+Trip-length interface: explicit return window with optional
 fixed nights. The host converts a stated fixed stay into a return window; the
 server filters to matching pairs. Variable min/max-night support is deferred
 pending review. Return must be after departure for each retained pair.
 
-Reject oversized windows before a paid request: proposed maximum 200 inclusive
+Reject oversized windows before a paid request: maximum 200 inclusive
 outbound days for one-way, or 200 date combinations in the full rectangular
 outbound/return window for round-trip, before filtering by nights or valid order.
 Do not silently split into additional billed searches. Airport expansion must
@@ -398,7 +400,7 @@ about one particular flight number.
 | `depart_date`, `return_date` | Date, Date or null | Yes / No | Same date semantics as `search_flights`. |
 | `cabin` | Shared cabin enum | Yes | Required. |
 | Passenger arguments, `currency`, `max_stops` | Shared types | No | Shared defaults. |
-| `comparison_dates` | Array of Date strings | No | Proposed 0–10 unique historical observation dates, no later than today; these are not travel dates. |
+| `comparison_dates` | Array of Date strings | No | 0–10 unique historical observation dates, no later than today; these are not travel dates. |
 
 **Result:** common envelope plus `available: boolean`,
 `lowest_price: decimal or null`, `price_level: string or null`,
@@ -410,7 +412,7 @@ results. Preserve the provider's signal; do not calculate a substitute label.
 The supported signal vocabulary must be verified before narrowing the string
 to an enum. History is sorted chronologically and retains actual observations.
 
-Proposed comparison policy: exact observation dates only; missing dates return
+Comparison policy: exact observation dates only; missing dates return
 `unavailable` rather than interpolated prices. Return all available history,
 with no promise of a fixed lookback. Do not synthesize an aggregate insight
 from separate airport searches. Reuse a cached equivalent flight response when
@@ -456,8 +458,29 @@ Provider documentation reviewed for this draft:
 | SearchApi adapter | Uses `httpx` to map typed requests to SearchApi and normalize responses; credentials stay server-side. | Python to share server types; a separate Node service would add an unnecessary deployment boundary. No model: explicit mappings are testable and must not invent fares. | Bound request time, count every attempted request, sanitize upstream errors, reject unusable data; fixtures replace HTTP in tests. |
 | Own loop (`agent.py`) | Discovers tools through MCP, sends schemas to OpenRouter, dispatches tool calls, and prints recommendations and sanitized step/cost logs. | Python and the OpenRouter SDK per brief; raw HTTP model calls considered but the SDK is required. Model candidates and evaluation decision are in section 2. | Pass sanitized tool errors back unchanged, enforce section 6 caps, stop explicitly on exhaustion. Missing required prompt details produce an actionable incomplete-task result; the noninteractive loop cannot invent them. |
 | Verification client (`client.py`) | Lists schemas and exercises tools through MCP without a model; uses the same protocol surface as the hosts. | Python for the official SDK; shell-only checks would not provide the same structured assertions. No model, deliberately, so protocol behavior can be inspected without model variability or token cost. | Display error results and fail clearly on connection/protocol errors. Live SearchApi calls can still incur search charges even without a model; offline fixtures do not. |
-| Cache (full implementation) | Reuses normalized queries across repeated requests. Caching is required for milestone completion; backend remains under review. | Python cache interface; Redis offers sharing across server processes, while in-memory storage avoids an extra service but is process-local and lost on restart. No model; cache policy is deterministic. | Offline tests use a fake cache. Set TTL and outage policy before enabling the selected backend. |
-| Distribution and hosted service (Gabriel) | Publishes the package and verifies clean `uvx` installation; deploys the HTTP server and verifies external-client access. | Reuse the Python server instead of a second-language implementation. No additional model in deployment; clients supply their own host models. | Release requires credential isolation, access control, spending limits, and installation/connection checks. Hosting platform and access-control implementation remain to be selected. |
+| Airport cache (`search_airports`) | Process-local in-memory cache keyed by the trimmed, case-folded query. Flight results are **not** cached in this release. | In-memory rather than Redis: one Cloud Run instance means a shared cache buys nothing yet, and it avoids a second service. No model. | Lost on restart; a miss just makes the lookup. Offline tests use a fake cache. |
+| Gateway (`gateway.py`) | The only code that knows SearchApi's URL or builds its auth header; every billed request leaves through `send`/`send_sync`. A before-request hook sees each attempt (a retry is a new attempt). | Python, one choke point so spend can be counted and refused in one place; a test scans the package for any other SearchApi call. No model. | The key travels in a header, never the URL (httpx logs URLs). The spend hook can refuse a request by raising before anything is sent. |
+| Hosted access (`auth.py`, `spend.py`) | Bearer-token callers, tokens stored as SHA-256 hashes; per-caller and global daily request allowances, reset 00:00 UTC. Off for stdio. | Static hashed tokens rather than OAuth: callers are a handful of known people; a plain hash suffices for long random tokens. No model. | Unknown or missing token: one identical 401. Allowance used up: `RATE_LIMITED`/`SEARCH_LIMIT_EXCEEDED` before any request. Counts are in memory and reset on restart, so the SearchApi account cap is the hard limit. |
+| Distribution and hosted service (Gabriel) | Publishes the package (`uvx fastflights-mcp`) and runs the container on Cloud Run (section 4.1). | Reuse the Python server instead of a second-language implementation. No additional model in deployment; clients supply their own host models. | `/health` answers without a token; every other path needs one. |
+
+### 4.1 Hosting: Google Cloud Run
+
+The hosted server is the `Dockerfile` image (Python 3.12-slim, non-root user,
+`fastflights-mcp --http`) running as a Cloud Run service: one instance, 300-second
+request timeout, `SEARCHAPI_API_KEY` and the caller token hashes in Secret Manager,
+public hostname in `FASTFLIGHTS_ALLOWED_HOSTS`. First deployed 2026-11-30 as
+`fastflights-staging` in `us-east1` (CHECKS.md, Stage 7).
+
+**Why Cloud Run.** It runs the same container we build and test locally, so what is
+deployed is exactly the tested commit. Its default 300-second request timeout covers
+the 120-second multi-city deadline, which a short serverless-function limit would not.
+Secret Manager keeps the key and token hashes out of the image and the repository.
+It serves HTTPS on its own hostname with no proxy for us to run.
+**Alternatives considered:** Render (planned for Team Project 1), which also runs a
+Dockerfile; and a VM, which would make TLS, restarts and patching our job.
+**Consequences we hit:** Cloud Run reserves paths ending in "z", so the health
+route is `/health`, not `/healthz`; and a cold start beat the agent's 5-second HTTP
+timeout in CI, so the agent now waits up to 150 seconds.
 
 Claude Code is the other required host: configure it through `.mcp.json` and
 save evidence of the same task being completed through the same tools. Its
@@ -480,26 +503,31 @@ do not authorize bookings.
 The agent-loop intent sets an eight-step cap and a $0.05 USD model-cost cap
 per run, with no overall wall-clock timeout. The loop stops at either cap.
 A step is one model request, including a request that returns the final answer.
-Add a maximum of 10 MCP tool-call attempts per run; count each call in a batch
-separately, including failed calls. Check the allowance before dispatch, so a
-batch cannot exceed the cap. These counts differ because one model response
-can request multiple tools.
+**As built, the loop (`agent.py`) has four stops:** the model answers; the step
+cap (8); the cost cap ($0.05, model cost only); and the repeat rule (the same tool
+with the same arguments failing twice ends the run). It also summarizes the
+conversation once it passes a 12,000-character context budget. There is **no
+separate tool-call cap**: the draft's 10-call limit was not built, because the
+step cap and the server's per-call request limit (below) already bound the spend.
 
-Maintain a separate SearchApi ledger: attempted upstream requests (including
-retries and selection follow-ups), provider-confirmed billed searches when
-available, cache hits, and estimated/confirmed cost. A tool-call cap alone is
-not a search-spend cap. Enforce operator-configured per-tool and per-run
-upstream request limits before each request; numeric defaults must be tested
-against multi-city completion before final approval. Public hosting also needs
-per-caller allowances so direct MCP clients cannot bypass loop limits.
+**The cost cap is a check, not a reservation.** It is checked before each model
+call against the cost so far, so the last call can take a run past the cap (a
+$0.0001 test cap ended at $0.000291; see ANNOTATION.md). The draft's
+reserve-then-reconcile design was not built. With a $0.05 cap and calls that cost
+under a cent, the overshoot is at most one call.
 
-The $0.05 allowance covers model use only. Before a model call, reserve its
-maximum permitted token cost within the remaining allowance, then reconcile
-with actual reported usage; do not describe checking after spending as a hard
-cap. Refuse further calls if a safe bound cannot be established. SearchApi
-charges are recorded separately and require their own configured allowance.
-No overall run timeout is imposed, but each HTTP request must have a finite
-timeout and bounded retries; exact values remain an implementation-plan decision.
+**SearchApi limits are enforced in the server, per tool call** (`provider.py`):
+at most 10 upstream requests per call (`MAX_REQUESTS_PER_CALL`), retries and
+round-trip follow-ups included; one retry on a 5xx; 20-second request timeout
+(45 seconds for chained multi-city requests) and a 120-second multi-city
+deadline. When the limit stops a search early, the result says it is not exhaustive.
+
+**Hosted allowances** (`spend.py`): each caller gets 50 SearchApi requests a day
+and the whole server 200 (environment-configurable), reset at 00:00 UTC. A call
+that may send several requests reserves its worst case first and returns what it
+did not use, so a search is never cut off halfway. This is the reservation the
+draft described, applied to search spend rather than model spend. The counts are
+in memory; the SearchApi account cap is the hard limit.
 
 ## 7. Dependencies
 
@@ -514,30 +542,33 @@ timeout and bounded retries; exact values remain an implementation-plan decision
 | `uvicorn` | Serves the hosted HTTP app (`server._serve_http`), so the authentication middleware can sit in front of the SDK's app. Approved by Gabriel. Already installed through `mcp`; listed directly because project code imports it. |
 | `starlette` | `/health` route (`Request`, `JSONResponse`) in `server.py`. Approved by Gabriel. Already installed through `mcp`, whose HTTP app is built on it; listed directly because project code imports it. |
 | `pydantic` | Typed request/result validation and schema field constraints; explicit dependency because project code uses it directly. |
-| Redis client (conditional on backend decision) | Install only if Redis is selected for final-release shared caching. In-memory cache is the alternative; neither Redis nor a cache service is required for Week 9 or offline CI. |
 | `openrouter` | Agent-loop intent requires non-streaming model calls through OpenRouter; `agent.py` uses it directly to call `minimax/minimax-m3` and `anthropic/claude-haiku-4.5`. Imported by name in `agent.py`; no other module uses it. |
 
 ## 8. Cost estimate
 
-SearchApi is selected. Record model and provider prices at evaluation time and
-measure usage rather than inventing a total. Keep a running cost ledger in the
-README with separate model-token charges and SearchApi search charges, plus
-hosting/distribution costs when applicable. Record cap hits in evaluations.
-The course brief asks for an explanation if the total exceeds about $10;
-package publication and deployment still require their own operating estimates.
+Actual project total: **$0.77** (README cost ledger). That is $0.12 from the
+provider dashboards plus $0.65 of Cloud Run hosting, as reported by Gabriel. The $0.12 is about $0.09 of OpenRouter model calls (Week 10 agent runs and the Week
+11 eval) and the remaining ~$0.03 of SearchApi searches (~$0.004 a request). One task with
+minimax-m3 costs about $0.002–0.005; the same task with Claude Haiku 4.5 costs
+about 12 times more. PyPI publication is free. The total is well under the brief's
+~$10 guideline.
 
-## 9. Decisions to resolve
+## 9. Decisions made
 
-- **Tool contracts:** review section 3 proposals, especially server-owned ranking,
-  split infant counts, customization IDs, calendar limits, and
-  exact-date historical comparisons. Verify pricing units and complete-trip
-  provider mappings with fixtures before implementation.
-- **Caching:** reconcile the newer airport intent selecting Redis with the
-  spec, choose the client package, and define flight-cache TTLs and
-  outage behavior. Offline tests use a fake cache and require no Redis service.
-- **Loop:** evaluate the two model candidates recorded in the agent-loop intent;
-  validate cost reservations and choose upstream request-cap defaults.
-- **Remaining intent decisions:** resolve calendar window/trip-length limits and
-  price-insight comparison behavior before finalizing those contracts.
-- **Release operations:** Gabriel will select hosting, access controls, and
-  publishing setup; both deployment and distribution remain required.
+Each draft open question, and what was decided:
+
+- **Tool contracts:** the server owns ranking and selection (section 3.1). Parties with
+  children or infants are rejected in this release, because SearchApi's `price` is a party
+  total and a child's fare can differ. Per-leg customization IDs were deferred.
+- **Caching:** flight-result caching was deferred (README "Next"). Only airport lookups
+  are cached, in process. Redis was not adopted: with one Cloud Run instance, a shared cache
+  adds a service without a benefit.
+- **Loop:** minimax/minimax-m3 is the default model. In Week 10 it matched Claude Haiku 4.5's
+  answers at about a twelfth of the cost, and in the Week 11 eval it scored 4/5 to Haiku's 2/5.
+  The cost cap is a pre-call check, not a reservation. There is no tool-call cap (section 6).
+- **Request caps:** 10 SearchApi requests per tool call, one 5xx retry, and multi-city beam
+  width 3, tested against recorded multi-city fixtures (section 6).
+- **Release operations:** Cloud Run with bearer tokens and daily allowances (section 4.1);
+  package on PyPI as `fastflights-mcp`.
+- **Still open, not blocking this release:** baggage and fare-class details, and price-watch
+  alerts. Both are listed under "Later" in the README.
